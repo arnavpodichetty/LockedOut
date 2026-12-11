@@ -1,0 +1,208 @@
+import SwiftUI
+import LockedOutCore
+
+/// First-run setup: what LockedOut does, the background service, browsers, and a first blocklist.
+struct OnboardingView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismissWindow) private var dismissWindow
+    @State private var step = 0
+    private let steps = 4
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Group {
+                switch step {
+                case 0: welcome
+                case 1: service
+                case 2: browsers
+                default: ready
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 48)
+            .padding(.top, 36)
+
+            HStack {
+                HStack(spacing: 6) {
+                    ForEach(0..<steps, id: \.self) { i in
+                        Circle().fill(i == step ? Color.primary : Color.secondary.opacity(0.35)).frame(width: 6, height: 6)
+                    }
+                }
+                .accessibilityElement()
+                .accessibilityLabel("Step \(step + 1) of \(steps)")
+                Spacer()
+                if step > 0 {
+                    Button("Back") { withAnimation { step -= 1 } }
+                }
+                Button(step == steps - 1 ? "Done" : "Continue") {
+                    if step == steps - 1 { finish() } else { withAnimation { step += 1 } }
+                }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+            }
+            .controlSize(.large)
+            .padding(20)
+        }
+        .frame(width: 600, height: 500)
+    }
+
+    private func finish() {
+        model.completeOnboarding()
+        dismissWindow(id: "onboarding")
+    }
+
+    // MARK: Steps
+
+    private var welcome: some View {
+        VStack(spacing: 22) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable().frame(width: 84, height: 84)
+                .accessibilityHidden(true)
+            Text("Welcome to LockedOut").font(.largeTitle.weight(.bold))
+            VStack(alignment: .leading, spacing: 18) {
+                Feature(symbol: "app.badge.checkmark", tint: .red, title: "Block distracting apps",
+                        text: "Messages, Discord, Slack and anything else close the moment they open.")
+                Feature(symbol: "globe", tint: .blue, title: "Block websites, pages and keywords",
+                        text: "Block whole sites, or just YouTube Shorts and Reels, in every browser.")
+                Feature(symbol: "lock.fill", tint: .indigo, title: "Lock in",
+                        text: "Blocks of up to two weeks that you can lock so they can’t be cancelled.")
+            }
+            .frame(maxWidth: 420)
+        }
+    }
+
+    private var service: some View {
+        VStack(spacing: 18) {
+            StepIcon(symbol: "gearshape.2.fill", tint: .gray)
+            Text("Turn On the Background Service").font(.title.weight(.semibold))
+            Text("A small background service blocks websites in every browser and keeps blocks running even if LockedOut is quit. macOS will ask you to allow it in Login Items.")
+                .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 440)
+            switch model.daemonStatus {
+            case .enabled, .installedByScript:
+                Label(model.daemonRunning ? "The background service is on." : "Starting…",
+                      systemImage: model.daemonRunning ? "checkmark.circle.fill" : "clock")
+                    .foregroundStyle(model.daemonRunning ? .green : .secondary)
+            case .requiresApproval:
+                LoginItemsSteps()
+                    .padding(14)
+                    .frame(maxWidth: 380)
+                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            default:
+                Button("Turn On…") { model.enableDaemon() }.buttonStyle(.borderedProminent)
+            }
+        }
+        .task {
+            if model.daemonStatus == .notRegistered { model.enableDaemon() }
+            while !Task.isCancelled {
+                await model.refreshDaemon()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
+    private var browsers: some View {
+        VStack(spacing: 18) {
+            StepIcon(symbol: "safari.fill", tint: .blue)
+            Text("Let LockedOut Check Your Browsers").font(.title.weight(.semibold))
+            Text("To block specific pages and keywords, LockedOut looks at the address of the page you’re on. It never reads page contents or history, and nothing leaves your Mac.")
+                .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 460)
+            BrowserSetupList(askOnAppear: true)
+                .frame(maxWidth: 460)
+        }
+    }
+
+    private var ready: some View {
+        VStack(spacing: 18) {
+            StepIcon(symbol: "lock.fill", tint: .green)
+            Text("You’re Ready").font(.title.weight(.semibold))
+            Text("Pick a blocklist and a length on the Focus page, then click Block. Messaging, Entertainment and Everything are ready to go, and you can make your own under Blocklists.")
+                .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 440)
+        }
+    }
+}
+
+private struct Feature: View {
+    let symbol: String, tint: Color, title: String, text: String
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol).font(.title2).foregroundStyle(tint).frame(width: 34).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+private struct StepIcon: View {
+    let symbol: String, tint: Color
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 34, weight: .medium))
+            .foregroundStyle(.white)
+            .frame(width: 72, height: 72)
+            .background(tint.gradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Installed browsers, with what LockedOut needs for each (Automation permission for Safari
+/// and Chromium browsers; Firefox-based ones get whole-site blocking only).
+struct BrowserSetupList: View {
+    @Environment(AppModel.self) private var model
+    var boxed = true
+    /// Shows macOS's permission prompt right away for each open browser that hasn't been asked.
+    var askOnAppear = false
+    @State private var statuses: [String: BrowserAccess.Status] = [:]
+    @State private var browsers = BrowserAccess.installed
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(browsers, id: \.bundleID) { b in
+                HStack(spacing: 10) {
+                    AppIconView(bundleID: b.bundleID)
+                    Text(b.name)
+                    Spacer()
+                    statusView(b)
+                }
+                .padding(.vertical, boxed ? 7 : 3)
+                .padding(.horizontal, boxed ? 12 : 0)
+                if b.bundleID != browsers.last?.bundleID { Divider().padding(.leading, boxed ? 44 : 32) }
+            }
+            if browsers.isEmpty {
+                Text("No supported browsers found.").foregroundStyle(.secondary).padding()
+            }
+        }
+        .background(boxed ? AnyShapeStyle(.quaternary.opacity(0.4)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .task {
+            if askOnAppear {
+                for b in browsers where !Task.isCancelled {
+                    let s = await BrowserAccess.status(b)
+                    statuses[b.bundleID] = s == .needsPermission ? await BrowserAccess.requestPermission(b) : s
+                }
+            }
+            while !Task.isCancelled {
+                for b in browsers { statuses[b.bundleID] = await BrowserAccess.status(b) }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
+    @ViewBuilder private func statusView(_ b: BrowserInfo) -> some View {
+        switch statuses[b.bundleID] ?? .unknown {
+        case .ready:
+            Label("Ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green).labelStyle(.titleAndIcon)
+        case .denied:
+            Button("Open Settings…") { BrowserAccess.openAutomationSettings() }.controlSize(.small)
+        case .needsPermission:
+            Button("Allow…") { Task { statuses[b.bundleID] = await BrowserAccess.requestPermission(b) } }.controlSize(.small)
+        case .notRunning:
+            Text("Open it to allow").font(.callout).foregroundStyle(.secondary)
+        case .unsupported:
+            Text("Whole sites only").font(.callout).foregroundStyle(.secondary)
+                .help("Firefox-based browsers can’t be checked for pages and keywords; whole-site blocks still work.")
+        case .unknown:
+            ProgressView().controlSize(.small)
+        }
+    }
+}
