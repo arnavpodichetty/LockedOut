@@ -55,6 +55,10 @@ final class AppModel {
             if let raw = UserDefaults.standard.string(forKey: "LockedOutStartPage"), let page = SettingsPage(rawValue: raw) {
                 mainPage = page
             }
+            // Developer aid: LOCKEDOUT_SHOW=onboarding,permissions opens those windows at launch.
+            let show = ProcessInfo.processInfo.environment["LOCKEDOUT_SHOW"] ?? ""
+            if show.contains("onboarding") { showOnboarding = true }
+            if show.contains("permissions") { showPermissions = true }
             #endif
             await refreshDaemon()
             if !config.settings.onboardingComplete {

@@ -51,7 +51,7 @@ struct MainWindow: View {
             detail
                 .navigationTitle(page == .home ? "LockedOut" : page.title)
         }
-        .frame(minWidth: 820, minHeight: 600)
+        .windowMinSize(width: 820, height: 600)
         .launchPrompts()
     }
 

@@ -73,6 +73,7 @@ struct PermissionsView: View {
             .padding(20)
         }
         .frame(width: 560, height: 640)
+        .windowFixedSize()
         .task {
             // Turning the service on registers it, which makes macOS show its own
             // "Background Items Added" notice and opens Login Items to approve it.

@@ -77,7 +77,9 @@ struct LockedOutApp: App {
                 .environment(model)
         }
         .defaultSize(width: 980, height: 720)
-        .windowResizability(.contentMinSize)
+        // Min size is set on the window itself (see windowMinSize); letting SwiftUI derive it
+        // from the content crashed the app in a layout loop.
+        .windowResizability(.automatic)
         .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(replacing: .appSettings) {
