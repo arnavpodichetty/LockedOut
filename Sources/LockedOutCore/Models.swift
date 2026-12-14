@@ -100,7 +100,12 @@ public struct AppSettings: Codable, Hashable, Sendable {
 
 /// Everything the user configures. Stored in ~/Library/Application Support/LockedOut/config.json.
 public struct LockedOutConfig: Codable, Hashable, Sendable {
-    public static let currentVersion = 1
+    /// 2: adds the Gaming list. 3: adds Social Media and Shopping, and their items (and Gaming's) to Everything.
+    public static let currentVersion = 3
+    /// Fixed so the app and the background service, which both load the config, add the same lists.
+    static let migratedGamingID = UUID(uuidString: "6A7F1C2E-3B4D-4E5F-8A9B-0C1D2E3F4A5B")!
+    static let migratedSocialMediaID = UUID(uuidString: "7B8A2D3F-4C5E-4F60-9BAC-1D2E3F4A5B6C")!
+    static let migratedShoppingID = UUID(uuidString: "8C9B3E4A-5D6F-4071-ACBD-2E3F4A5B6C7D")!
 
     public var version: Int
     public var blocklists: [Blocklist]
@@ -120,11 +125,34 @@ public struct LockedOutConfig: Codable, Hashable, Sendable {
         blocklists = try c.decodeIfPresent([Blocklist].self, forKey: .blocklists) ?? []
         sessions = try c.decodeIfPresent([FocusSession].self, forKey: .sessions) ?? []
         settings = try c.decodeIfPresent(AppSettings.self, forKey: .settings) ?? AppSettings()
+        if version < 2 { addIfMissing(Presets.gaming(id: Self.migratedGamingID)) }
+        if version < 3 {
+            addIfMissing(Presets.socialMedia(id: Self.migratedSocialMediaID))
+            addIfMissing(Presets.shopping(id: Self.migratedShoppingID))
+            if let i = blocklists.firstIndex(where: { $0.name == "Everything" }) {
+                var list = blocklists[i]
+                let added = Presets.addedToEverything
+                let sites = Set(list.websites.map(\.pattern)), exceptions = Set(list.exceptions.map(\.pattern))
+                let apps = Set(list.apps.map(\.value))
+                list.websites += added.sites.filter { !sites.contains($0) }.map { WebRule($0) }
+                list.exceptions += added.exceptions.filter { !exceptions.contains($0) }.map { WebRule($0) }
+                list.apps += added.apps.filter { !apps.contains($0.bundleID) }.map { AppRule.bundle($0.bundleID, name: $0.name) }
+                blocklists[i] = list
+            }
+        }
+        version = Self.currentVersion
     }
 
-    /// A fresh config with the built-in Messaging, Entertainment and Everything lists.
+    /// Adds a built-in list just before Everything, unless one with its name is already there.
+    private mutating func addIfMissing(_ list: Blocklist) {
+        guard !blocklists.contains(where: { $0.name == list.name }) else { return }
+        let at = blocklists.firstIndex { $0.name == "Everything" } ?? blocklists.endIndex
+        blocklists.insert(list, at: at)
+    }
+
+    /// A fresh config with every built-in list.
     public static func initial() -> LockedOutConfig {
-        LockedOutConfig(blocklists: [Presets.messaging(), Presets.entertainment(), Presets.everything()])
+        LockedOutConfig(blocklists: Presets.builtIn.map { $0.make() })
     }
 
     public func blocklist(_ id: UUID) -> Blocklist? { blocklists.first { $0.id == id } }

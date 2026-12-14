@@ -9,6 +9,7 @@ struct GeneralSettingsView: View {
     @State private var removePassword = false
     @AppStorage(AppPresence.menuBarKey) private var showInMenuBar = false
     @AppStorage(AppPresence.hideDockKey) private var hideDockIcon = false
+    @AppStorage(HomePage.listCountKey) private var homeListCount = HomePage.listCountRange.upperBound
 
     private var settings: Binding<AppSettings> {
         Binding(get: { model.config.settings }, set: { new in model.updateSettings { $0 = new } })
@@ -59,6 +60,13 @@ struct GeneralSettingsView: View {
                 AppPresence.apply()
                 // Leaving the Dock deactivates the app; keep this window in front.
                 DispatchQueue.main.async { NSApp.activate() }
+            }
+
+            GlassSection("Home") {
+                Stepper(value: $homeListCount, in: HomePage.listCountRange) {
+                    Text("Blocklists to show: \(homeListCount)")
+                    Text("The rest are under More when you start a block.")
+                }
             }
 
             GlassSection("Blocking") {

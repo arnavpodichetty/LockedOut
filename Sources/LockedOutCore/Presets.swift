@@ -57,22 +57,93 @@ public enum Presets {
         )
     }
 
-    /// Messaging and Entertainment together.
-    public static func everything(id: UUID = UUID()) -> Blocklist {
+    /// Game launchers, games and browser game sites.
+    public static let gamingApps: [(bundleID: String, name: String)] = [
+        ("com.valvesoftware.steam", "Steam"),
+        ("com.epicgames.EpicGamesLauncher", "Epic Games Launcher"),
+        ("com.gog.galaxy", "GOG Galaxy"),
+        ("com.heroicgameslauncher.hgl", "Heroic Games Launcher"),
+        ("com.roblox.RobloxPlayer", "Roblox"),
+        ("com.mojang.minecraftlauncher", "Minecraft"),
+        ("com.apple.games", "Games"),
+        ("com.apple.Chess", "Chess"),
+    ]
+
+    public static let gamingSites = [
+        "store.steampowered.com", "steamcommunity.com", "epicgames.com", "gog.com", "itch.io",
+        "roblox.com", "twitch.tv", "chess.com", "lichess.org", "poki.com", "crazygames.com",
+        "coolmathgames.com", "miniclip.com", "kongregate.com", "armorgames.com", "y8.com", "friv.com",
+        "now.gg", "play.geforcenow.com", "xbox.com/play",
+    ]
+
+    public static func gaming(id: UUID = UUID()) -> Blocklist {
         Blocklist(
             id: id,
-            name: "Everything",
-            symbol: "nosign",
-            websites: (messagingSites + entertainmentSites).map { WebRule($0) },
-            apps: (messagingApps + entertainmentApps).map { AppRule.bundle($0.bundleID, name: $0.name) },
+            name: "Gaming",
+            symbol: "gamecontroller",
+            websites: gamingSites.map { WebRule($0) },
+            apps: gamingApps.map { AppRule.bundle($0.bundleID, name: $0.name) },
             method: .close,
             includeBackgroundProcesses: true
         )
     }
 
+    /// Social feeds. There are no common Mac apps for these, so it's websites only.
+    public static let socialMediaSites = [
+        "instagram.com", "facebook.com", "x.com", "twitter.com", "reddit.com", "tiktok.com", "snapchat.com",
+        "linkedin.com", "threads.net", "threads.com", "bsky.app", "pinterest.com", "tumblr.com",
+    ]
+
+    public static func socialMedia(id: UUID = UUID()) -> Blocklist {
+        Blocklist(id: id, name: "Social Media", symbol: "person.2", websites: socialMediaSites.map { WebRule($0) },
+                  method: .close, includeBackgroundProcesses: true)
+    }
+
+    public static let shoppingSites = [
+        "amazon.com", "amazon.co.uk", "amazon.ca", "amazon.de", "amazon.in", "ebay.com", "etsy.com", "temu.com",
+        "shein.com", "aliexpress.com", "walmart.com", "target.com", "bestbuy.com",
+    ]
+    /// Amazon Web Services lives under amazon.com; blocking shopping shouldn't take it down.
+    public static let shoppingExceptions = ["aws.amazon.com"]
+
+    public static func shopping(id: UUID = UUID()) -> Blocklist {
+        Blocklist(id: id, name: "Shopping", symbol: "cart", websites: shoppingSites.map { WebRule($0) },
+                  exceptions: shoppingExceptions.map { WebRule($0) }, method: .close, includeBackgroundProcesses: true)
+    }
+
+    /// The websites, exceptions and apps Everything gained after version 1 (Gaming, Social Media, Shopping).
+    static let addedToEverything = (
+        sites: gamingSites + socialMediaSites + shoppingSites,
+        exceptions: shoppingExceptions,
+        apps: gamingApps
+    )
+
+    /// Every other built-in list together.
+    public static func everything(id: UUID = UUID()) -> Blocklist {
+        Blocklist(
+            id: id,
+            name: "Everything",
+            symbol: "nosign",
+            websites: unique(messagingSites + entertainmentSites + gamingSites + socialMediaSites + shoppingSites, by: { $0 })
+                .map { WebRule($0) },
+            exceptions: shoppingExceptions.map { WebRule($0) },
+            apps: unique(messagingApps + entertainmentApps + gamingApps, by: \.bundleID)
+                .map { AppRule.bundle($0.bundleID, name: $0.name) },
+            method: .close,
+            includeBackgroundProcesses: true
+        )
+    }
+
+    /// Keeps the first of each repeated item (the lists overlap, e.g. Steam and twitch.tv).
+    static func unique<T>(_ items: [T], by key: (T) -> String) -> [T] {
+        var seen = Set<String>()
+        return items.filter { seen.insert(key($0)).inserted }
+    }
+
     /// The built-in lists, in menu order.
     public static let builtIn: [(name: String, make: @Sendable () -> Blocklist)] = [
-        ("Messaging", { messaging() }), ("Entertainment", { entertainment() }), ("Everything", { everything() }),
+        ("Messaging", { messaging() }), ("Entertainment", { entertainment() }), ("Gaming", { gaming() }),
+        ("Social Media", { socialMedia() }), ("Shopping", { shopping() }), ("Everything", { everything() }),
     ]
 
     public struct URLPreset: Identifiable, Hashable, Sendable {

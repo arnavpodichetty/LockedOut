@@ -103,12 +103,56 @@ final class AppMatchingTests: XCTestCase {
     }
 
     func testEntertainmentAndEverythingPresets() {
-        let e = Presets.entertainment(), all = Presets.everything(), m = Presets.messaging()
-        XCTAssertTrue(e.websites.allSatisfy { $0.validationError == nil })
+        let e = Presets.entertainment(), g = Presets.gaming(), all = Presets.everything(), m = Presets.messaging()
+        let so = Presets.socialMedia(), sh = Presets.shopping()
+        for list in [e, g, so, sh] {
+            XCTAssertTrue((list.websites + list.exceptions).allSatisfy { $0.validationError == nil }, list.name)
+        }
         XCTAssertTrue(Set(e.apps.map(\.value)).contains("com.valvesoftware.steam"))
-        XCTAssertEqual(Set(all.apps.map(\.value)), Set((m.apps + e.apps).map(\.value)))
-        XCTAssertEqual(Set(all.websites.map(\.pattern)), Set((m.websites + e.websites).map(\.pattern)))
-        XCTAssertEqual(LockedOutConfig.initial().blocklists.map(\.name), ["Messaging", "Entertainment", "Everything"])
+        XCTAssertEqual(Set(all.apps.map(\.value)), Set((m.apps + e.apps + g.apps).map(\.value)))
+        XCTAssertEqual(Set(all.websites.map(\.pattern)),
+                       Set((m.websites + e.websites + g.websites + so.websites + sh.websites).map(\.pattern)))
+        XCTAssertEqual(all.exceptions.map(\.pattern), sh.exceptions.map(\.pattern))
+        XCTAssertEqual(all.apps.count, Set(all.apps.map(\.value)).count)
+        XCTAssertEqual(all.websites.count, Set(all.websites.map(\.pattern)).count)
+        XCTAssertEqual(LockedOutConfig.initial().blocklists.map(\.name), ["Messaging", "Entertainment", "Gaming", "Social Media", "Shopping", "Everything"])
+    }
+
+    func testOldConfigsGainTheNewLists() throws {
+        func load(_ json: String) throws -> LockedOutConfig { try JSONDecoder().decode(LockedOutConfig.self, from: Data(json.utf8)) }
+        func json(_ c: LockedOutConfig) throws -> String { String(decoding: try JSONEncoder().encode(c), as: UTF8.self) }
+        var oldEverything = Presets.messaging()
+        oldEverything.name = "Everything"
+        var old = LockedOutConfig(blocklists: [Presets.messaging(), oldEverything])
+        old.version = 1
+        let a = try load(json(old)), b = try load(json(old))
+        XCTAssertEqual(a.blocklists.map(\.name), ["Messaging", "Gaming", "Social Media", "Shopping", "Everything"])
+        XCTAssertEqual(a.blocklists.map(\.id), b.blocklists.map(\.id))
+        XCTAssertEqual(a.version, LockedOutConfig.currentVersion)
+        let everything = a.blocklists.last!
+        XCTAssertTrue(everything.websites.contains { $0.pattern == "discord.com" })
+        XCTAssertTrue(everything.websites.contains { $0.pattern == "amazon.com" })
+        XCTAssertTrue(everything.apps.contains { $0.value == "com.valvesoftware.steam" })
+        XCTAssertEqual(everything.websites.count, Set(everything.websites.map(\.pattern)).count)
+
+        // A version 2 config already has Gaming (or deleted it on purpose); only the version 3 lists are added.
+        var v2 = LockedOutConfig(blocklists: [Presets.messaging()])
+        v2.version = 2
+        XCTAssertEqual(try load(json(v2)).blocklists.map(\.name), ["Messaging", "Social Media", "Shopping"])
+
+        // Once migrated, deleting a list sticks.
+        var current = a
+        current.blocklists.remove(at: 1)
+        XCTAssertEqual(try load(json(current)).blocklists.map(\.name), ["Messaging", "Social Media", "Shopping", "Everything"])
+    }
+
+    func testShoppingLeavesAWSAlone() {
+        let g = PolicyGroup(source: ActiveSource(id: UUID(), kind: .session, name: "", until: nil, enforced: false),
+                            blocklist: Presets.shopping())
+        let matcher = WebPolicyMatcher(groups: [g])
+        XCTAssertTrue(matcher.evaluate(url: "https://www.amazon.com/dp/B000").isBlocked)
+        XCTAssertFalse(matcher.evaluate(url: "https://console.aws.amazon.com/ec2").isBlocked)
+        XCTAssertFalse(matcher.evaluate(url: "https://aws.amazon.com/").isBlocked)
     }
 
     func testURLPresetsMatchTheirTargets() {

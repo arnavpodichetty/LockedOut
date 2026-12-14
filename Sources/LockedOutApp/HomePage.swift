@@ -14,8 +14,13 @@ struct HomePage: View {
     @State private var enforce = false
     @State private var confirmEnforce = false
     @State private var askPassword = false
+    @AppStorage(HomePage.listCountKey) private var listCount = HomePage.listCountRange.upperBound
 
     private let durations = [30, 60, 240, 1440]
+
+    /// How many blocklists the start panel shows; the rest are under "More". Set in Settings › General.
+    static let listCountKey = "homeBlocklistCount"
+    static let listCountRange = 3...6
 
     var body: some View {
         ScrollView {
@@ -62,20 +67,12 @@ struct HomePage: View {
 
     private var header: some View {
         HStack(spacing: 16) {
-            Image(systemName: model.policy.isActive ? "lock.fill" : "lock.open")
+            Image(systemName: model.policy.isActive ? "lock" : "lock.open")
                 .font(.system(size: 26, weight: .semibold))
-                .foregroundStyle(model.policy.isActive ? Color.white : Color.primary)
+                .foregroundStyle(Color.primary)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 64, height: 64)
-                .background {
-                    // Black while blocking, like the app icon; plain glass otherwise.
-                    if model.policy.isActive {
-                        Circle()
-                            .fill(LinearGradient(colors: [Color(white: 0.20), Color(white: 0.02)], startPoint: .top, endPoint: .bottom))
-                            .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: 1))
-                    }
-                }
-                .modifier(GlassWhenIdle(active: model.policy.isActive))
+                .glassPanel(cornerRadius: 32)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(headline)
@@ -115,10 +112,21 @@ struct HomePage: View {
                         .glassButtonStyle()
                 }
             } else {
+                let (shown, more) = shownLists
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 10)], spacing: 10) {
-                    ForEach(model.config.blocklists) { list in
+                    ForEach(shown) { list in
                         BlocklistTile(list: list, selected: chosenList == list.id) { selectedList = list.id }
                     }
+                }
+                if !more.isEmpty {
+                    Menu("\(more.count) More") {
+                        ForEach(more) { list in
+                            Button { selectedList = list.id } label: { Label(list.name, systemImage: list.symbol) }
+                        }
+                    }
+                    .menuStyle(.button)
+                    .fixedSize()
+                    .glassButtonStyle()
                 }
             }
 
@@ -187,6 +195,19 @@ struct HomePage: View {
 
     /// The picked blocklist, or the first one if none was picked (or the picked one was deleted).
     private var chosenList: UUID? { model.config.chosenList(selectedList) }
+
+    /// The first `listCount` blocklists, with the chosen one swapped into the last spot if it's
+    /// further down; and the rest, for the More menu.
+    private var shownLists: (shown: [Blocklist], more: [Blocklist]) {
+        let all = model.config.blocklists
+        let count = listCount.clamped(to: Self.listCountRange)
+        var shown = Array(all.prefix(count))
+        if let id = chosenList, !shown.contains(where: { $0.id == id }), let chosen = model.config.blocklist(id) {
+            shown[shown.count - 1] = chosen
+        }
+        let ids = Set(shown.map(\.id))
+        return (shown, all.filter { !ids.contains($0.id) })
+    }
 
     private var blockMinutes: Int {
         FocusSession.minutes(custom: custom, preset: minutes, days: customDays, hours: customHours, minutes: customMinutes)
@@ -259,6 +280,10 @@ extension FocusSession {
         let total = custom ? days * 1440 + hours * 60 + minutes : preset
         return min(total, Int(maximumDuration / 60))
     }
+}
+
+extension Comparable {
+    func clamped(to range: ClosedRange<Self>) -> Self { min(max(self, range.lowerBound), range.upperBound) }
 }
 
 // MARK: - Components
@@ -363,13 +388,5 @@ struct GlanceTile: View {
         .padding(14)
         .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The header circle's glass, only while nothing is blocked (it's solid black during a block).
-private struct GlassWhenIdle: ViewModifier {
-    let active: Bool
-    func body(content: Content) -> some View {
-        if active { content } else { content.glassPanel(cornerRadius: 32) }
     }
 }
