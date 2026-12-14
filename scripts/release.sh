@@ -5,7 +5,7 @@
 #   1. Bump CFBundleShortVersionString and CFBundleVersion in Resources/Info.plist
 #      (CFBundleVersion must go up every release: Sparkle compares it).
 #   2. scripts/release.sh [notes.md]      (notes: optional "- " bullet lines shown in the update prompt)
-#   3. On GitHub, create release v<version> and attach build/LockedOut-<version>.dmg.
+#   3. On GitHub, create release <version> (tag without a "v", e.g. 1.2) and attach build/LockedOut-<version>.dmg.
 #   4. Then commit and push appcast.xml. Push it last: it points at the DMG, which must exist first.
 #
 # Needs the "LockedOut Self-Signed" certificate and Sparkle's private key (made with
@@ -46,7 +46,7 @@ echo "› Signing the update…"
 SIG_ATTRS="$("$SPARKLE_BIN/sign_update" --account LockedOut "$DMG")"
 [[ "$SIG_ATTRS" == *edSignature* ]] || { echo "sign_update failed: $SIG_ATTRS" >&2; exit 1; }
 
-URL="https://github.com/$REPO/releases/download/v$VERSION/LockedOut-$VERSION.dmg"
+URL="https://github.com/$REPO/releases/download/$VERSION/LockedOut-$VERSION.dmg"
 
 python3 -I - "$APPCAST" "$VERSION" "$BUILD" "$MIN_OS" "$URL" "$SIG_ATTRS" "$NOTES" <<'PY'
 import sys, html, os
@@ -93,5 +93,5 @@ open(path, "w", encoding="utf-8").write(doc)
 PY
 
 echo "✓ LockedOut $VERSION (build $BUILD) is ready."
-echo "  1. Create GitHub release v$VERSION and attach $DMG"
+echo "  1. Create GitHub release $VERSION (tag without a 'v') and attach $DMG"
 echo "  2. Then commit and push $APPCAST (installed copies will offer the update within a day)."
