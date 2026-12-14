@@ -4,6 +4,15 @@
         <title>LockedOut</title>
         <language>en</language>
         <item>
+            <title>Version 1.3</title>
+            <pubDate>Mon, 14 Dec 2026 13:21:08 -0800</pubDate>
+            <sparkle:version>6</sparkle:version>
+            <sparkle:shortVersionString>1.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul><li>Daily time limits: give a blocklist a set time each day, and it&#x27;s blocked until midnight once the time is used up</li><li>Breaks: pause a running block for 1, 5 or 10 minutes and it starts again by itself. Choose how often breaks are allowed in Settings</li><li>A cleaner window: the sidebar is now a tab bar in the title bar</li><li>New Gaming, Social Media and Shopping blocklists, and Everything now includes them</li><li>Choose which blocklists appear on Home</li><li>A shorter Settings page, split into General, Blocking and About</li><li>The Browsers section in Settings now stays out of the way once your browsers are set up</li><li>“Lock until it ends” is now called Lockdown</li></ul>]]></description>
+            <enclosure url="https://github.com/arnavpodichetty/LockedOut/releases/download/1.3/LockedOut-1.3.dmg" sparkle:edSignature="gUE4eOj7znqvEHi5otW9pnVPU6BMX/MWJT3CN7EjKb5vxZUByaoiKh3MXrxhOT7X5IH7BLbu2FOt8rz3MfnpCQ==" length="3159339" type="application/octet-stream"/>
+        </item>
+        <item>
             <title>Version 1.2</title>
             <pubDate>Sun, 13 Dec 2026 19:57:15 -0800</pubDate>
             <sparkle:version>4</sparkle:version>
