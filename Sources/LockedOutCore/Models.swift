@@ -76,15 +76,7 @@ public struct FocusSession: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-public enum UnreadableBrowserPolicy: String, Codable, Sendable, CaseIterable {
-    /// Warn, count down 10 seconds, then quit the browser (only while something is active).
-    case quitAfterWarning
-    /// Only warn.
-    case warnOnly
-}
-
 public struct AppSettings: Codable, Hashable, Sendable {
-    public var unreadableBrowserPolicy: UnreadableBrowserPolicy = .quitAfterWarning
     public var showHUD = true
     /// Turn off notifications and Dock badges for blocked apps while they're blocked.
     public var hideBlockedNotifications = true
@@ -98,7 +90,6 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = AppSettings()
-        unreadableBrowserPolicy = try c.decodeIfPresent(UnreadableBrowserPolicy.self, forKey: .unreadableBrowserPolicy) ?? d.unreadableBrowserPolicy
         showHUD = try c.decodeIfPresent(Bool.self, forKey: .showHUD) ?? d.showHUD
         hideBlockedNotifications = try c.decodeIfPresent(Bool.self, forKey: .hideBlockedNotifications) ?? d.hideBlockedNotifications
         trackUsage = try c.decodeIfPresent(Bool.self, forKey: .trackUsage) ?? d.trackUsage

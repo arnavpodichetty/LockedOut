@@ -54,7 +54,7 @@ struct BlocklistsPage: View {
                 if let id = selection { model.deleteBlocklist(id); selection = model.config.blocklists.first?.id }
             }
         } message: {
-            Text("A block that’s running with it will stop blocking these apps and sites.")
+            Text("This can’t be undone.")
         }
         .alert("Couldn’t Import", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
             Button("OK") { importError = nil }

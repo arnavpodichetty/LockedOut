@@ -65,9 +65,9 @@ struct OnboardingView: View {
                 Feature(symbol: "app.badge.checkmark", tint: .red, title: "Block distracting apps",
                         text: "Messages, Discord, Slack and anything else close the moment they open.")
                 Feature(symbol: "globe", tint: .blue, title: "Block websites, pages and keywords",
-                        text: "Block whole sites, or just YouTube Shorts and Reels, in every browser.")
+                        text: "Block whole sites in every browser, or just YouTube Shorts and Reels in Safari and Chromium browsers.")
                 Feature(symbol: "lock.fill", tint: .indigo, title: "Lock in",
-                        text: "Blocks of up to two weeks that you can lock so they can’t be cancelled.")
+                        text: "Blocks of up to two weeks that you can lock so they can’t be stopped early.")
             }
             .frame(maxWidth: 420)
         }

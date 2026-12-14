@@ -35,7 +35,6 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
 }
 
 /// The main window: Focus (start and watch blocks) and the settings pages, in a sidebar.
-/// The settings pages sit behind the password, if one is set; Focus never does.
 struct MainWindow: View {
     @Environment(AppModel.self) private var model
 
@@ -58,15 +57,11 @@ struct MainWindow: View {
     private var page: SettingsPage { model.mainPage ?? .home }
 
     @ViewBuilder private var detail: some View {
-        if page != .home && !model.settingsEditable {
-            PasswordGate()
-        } else {
-            switch page {
-            case .home: HomePage()
-            case .general: GeneralSettingsView()
-            case .blocklists: BlocklistsPage()
-            case .statistics: StatisticsPage()
-            }
+        switch page {
+        case .home: HomePage()
+        case .general: GeneralSettingsView()
+        case .blocklists: BlocklistsPage()
+        case .statistics: StatisticsPage()
         }
     }
 }
@@ -91,53 +86,43 @@ struct SidebarIcon: View {
     }
 }
 
-/// Shown instead of settings when a password is set and not yet entered.
-struct PasswordGate: View {
+/// Asks for the LockedOut password, then runs `action` if it's right.
+struct PasswordPrompt: ViewModifier {
     @Environment(AppModel.self) private var model
+    let title: String
+    let confirm: String
+    @Binding var isPresented: Bool
+    let action: () -> Void
     @State private var password = ""
-    @State private var wrong = false
 
-    var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 40))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Text("Settings Are Locked")
-                .font(.title2.weight(.semibold))
-            Text("Enter your LockedOut password to make changes.")
-                .foregroundStyle(.secondary)
+    func body(content: Content) -> some View {
+        content.alert(title, isPresented: $isPresented) {
             SecureField("Password", text: $password)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 220)
-                .onSubmit(unlock)
-            if wrong {
-                Text("That password isn’t right.").font(.callout).foregroundStyle(.red)
+            Button("Cancel", role: .cancel) { password = "" }
+            Button(confirm) {
+                if model.checkPassword(password) {
+                    action()
+                } else {
+                    model.blocker.hud.show(symbol: "xmark.circle.fill", message: "That password isn’t right", duration: 2)
+                }
+                password = ""
             }
-            Button("Unlock", action: unlock)
-                .keyboardShortcut(.defaultAction)
-                .disabled(password.isEmpty)
-        }
-        .padding(40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func unlock() {
-        if model.checkPassword(password) {
-            model.settingsUnlocked = true
-        } else {
-            wrong = true
-            password = ""
         }
     }
 }
 
-/// A yellow banner shown at the top of an editor while an enforced block keeps it locked.
+extension View {
+    func passwordPrompt(_ title: String, confirm: String, isPresented: Binding<Bool>, action: @escaping () -> Void) -> some View {
+        modifier(PasswordPrompt(title: title, confirm: confirm, isPresented: isPresented, action: action))
+    }
+}
+
+/// A yellow banner shown at the top of a blocklist's editor while a running block uses it.
 struct LockedBanner: View {
     let until: Date
     var body: some View {
         Label {
-            Text("Locked by an enforced block until \(until.formatted(date: .abbreviated, time: .shortened)). You can change this after it ends.")
+            Text("A block using this list is running until \(until.formatted(date: .abbreviated, time: .shortened)). You can change it after the block ends.")
         } icon: {
             Image(systemName: "lock.fill")
         }

@@ -6,6 +6,7 @@ struct GeneralSettingsView: View {
     @State private var launchAtLogin = DaemonService.launchAtLogin
     @State private var showUninstall = false
     @State private var showPassword = false
+    @State private var removePassword = false
     @AppStorage(AppPresence.menuBarKey) private var showInMenuBar = false
     @AppStorage(AppPresence.hideDockKey) private var hideDockIcon = false
 
@@ -62,30 +63,17 @@ struct GeneralSettingsView: View {
 
             GlassSection("Blocking") {
                 Toggle("Show an alert when something is blocked", isOn: settings.showHUD)
-                LabeledContent {
-                    HStack(spacing: 10) {
-                        if model.notificationsNeedAccess {
-                            Button("Allow…") { NotificationSilencer.openFullDiskAccessSettings() }
-                        }
-                        Toggle("Hide notifications from blocked apps", isOn: settings.hideBlockedNotifications)
-                            .labelsHidden()
-                    }
-                } label: {
+                Toggle(isOn: settings.hideBlockedNotifications) {
                     Text("Hide notifications from blocked apps")
-                    Text(model.notificationsNeedAccess
-                         ? "Needs Full Disk Access: turn on LockedOut in Privacy & Security › Full Disk Access."
-                         : "Turns off notifications and red badges for blocked apps, and turns them back on when the block ends.")
+                    Text("Turns off notifications and red badges for blocked apps, and turns them back on when the block ends.")
                 }
-                LabeledContent {
-                    Picker("Browsers LockedOut can’t check", selection: settings.unreadableBrowserPolicy) {
-                        Text("Warn, then quit after 10 seconds").tag(UnreadableBrowserPolicy.quitAfterWarning)
-                        Text("Only warn").tag(UnreadableBrowserPolicy.warnOnly)
+                if model.notificationsNeedAccess {
+                    LabeledContent {
+                        Button("Allow…") { NotificationSilencer.openFullDiskAccessSettings() }
+                    } label: {
+                        Text("Full Disk Access")
+                        Text("Needed to hide notifications. Turn on LockedOut in Privacy & Security › Full Disk Access.")
                     }
-                    .labelsHidden()
-                    .fixedSize()
-                } label: {
-                    Text("Browsers LockedOut can’t check")
-                    Text("While pages or keywords are blocked, for browsers LockedOut isn’t allowed to check.")
                 }
             }
 
@@ -99,18 +87,18 @@ struct GeneralSettingsView: View {
             }
 
             GlassSection {
-                LabeledContent("Settings Password") {
+                LabeledContent("End Block Password") {
                     HStack {
                         Button(model.hasPassword ? "Change…" : "Set Password…") { showPassword = true }
                         if model.hasPassword {
-                            Button("Remove") { model.setPassword(nil) }
+                            Button("Remove…") { removePassword = true }
                         }
                     }
                 }
             } header: {
                 Text("Password")
             } footer: {
-                Text("Asks for a password before settings can be changed or a block ended early. Choose one you won’t remember on impulse, or have someone else set it.")
+                Text("Asks for a password before a block can be ended or restarted early. Choose one you won’t remember on impulse, or have someone else set it.")
             }
 
             GlassSection("Uninstall") {
@@ -130,6 +118,9 @@ struct GeneralSettingsView: View {
         .task { await model.refreshDaemon() }
         .sheet(isPresented: $showUninstall) { UninstallSheet() }
         .sheet(isPresented: $showPassword) { PasswordSheet() }
+        .passwordPrompt("Enter Current Password", confirm: "Remove Password", isPresented: $removePassword) {
+            model.setPassword(nil)
+        }
     }
 
     @ViewBuilder private var serviceStatus: some View {
@@ -153,18 +144,25 @@ struct GeneralSettingsView: View {
 struct PasswordSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var current = ""
     @State private var first = ""
     @State private var second = ""
+    @State private var wrongCurrent = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(model.hasPassword ? "Change Password" : "Set a Password").font(.headline)
             Form {
+                if model.hasPassword {
+                    SecureField("Current password", text: $current)
+                }
                 SecureField("New password", text: $first)
                 SecureField("Verify", text: $second)
             }
             .formStyle(.columns)
-            if !second.isEmpty && first != second {
+            if wrongCurrent {
+                Text("The current password isn’t right.").font(.callout).foregroundStyle(.red)
+            } else if !second.isEmpty && first != second {
                 Text("The passwords don’t match.").font(.callout).foregroundStyle(.red)
             }
             Text("There’s no way to recover a forgotten password other than deleting LockedOut’s settings.")
@@ -172,7 +170,12 @@ struct PasswordSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Set Password") { model.setPassword(first); dismiss() }
+                Button(model.hasPassword ? "Change Password" : "Set Password") {
+                    // Changing the password needs the old one, or anyone could swap it out.
+                    guard model.checkPassword(current) else { wrongCurrent = true; current = ""; return }
+                    model.setPassword(first)
+                    dismiss()
+                }
                     .keyboardShortcut(.defaultAction)
                     .disabled(first.count < 4 || first != second)
             }

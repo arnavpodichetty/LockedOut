@@ -5,9 +5,10 @@ import LockedOutCore
 extension AppModel {
     // MARK: Locked state
 
-    /// When an enforced block uses this list, the time it ends (editing is disabled until then).
+    /// When a running block uses this list, locked or not, the time it ends. The list can't be
+    /// edited or deleted until then, so a block can't be weakened while it's running.
     func lockedUntil(blocklist id: UUID) -> Date? {
-        let fromPolicy = policy.groups.filter { $0.source.enforced && $0.blocklistID == id }.compactMap(\.source.until)
+        let fromPolicy = policy.groups.filter { $0.blocklistID == id }.compactMap(\.source.until)
         let fromLocks = locks.filter { $0.policy.groups.contains { $0.blocklistID == id } }.map(\.until)
         return (fromPolicy + fromLocks).max()
     }
@@ -104,11 +105,7 @@ extension AppModel {
 
     func setPassword(_ password: String?) {
         updateSettings { $0.passwordHash = password.flatMap { $0.isEmpty ? nil : PasswordHasher.hash($0) } }
-        settingsUnlocked = true
     }
-
-    /// True when settings can be changed without asking for the password.
-    var settingsEditable: Bool { !hasPassword || settingsUnlocked }
 
     // MARK: Stats
 

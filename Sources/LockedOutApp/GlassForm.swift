@@ -35,11 +35,15 @@ struct GlassSection<Content: View, Header: View, Footer: View>: View {
         self.footer = footer()
     }
 
+    private var hasHeader: Bool { Header.self != EmptyView.self }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            header
-                .font(.title3.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
+            if hasHeader {
+                header
+                    .font(.title3.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+            }
             Group(subviews: content) { rows in
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(rows) { row in
@@ -58,6 +62,8 @@ struct GlassSection<Content: View, Header: View, Footer: View>: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(22)
+        // Without a header the first row's own top padding would add to the panel's.
+        .padding(.top, hasHeader ? 0 : -9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassPanel()
     }

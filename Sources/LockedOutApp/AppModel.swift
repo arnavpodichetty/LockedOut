@@ -31,8 +31,6 @@ final class AppModel {
     var stats = UsageStats()
     @ObservationIgnored var submittedLocks: [UUID: Date] = [:]
     @ObservationIgnored lazy var usage = UsageTracker(model: self)
-    /// Settings unlocked with the password this session.
-    var settingsUnlocked = false
     var showOnboarding = false
     /// Opens the Permissions window (on launch, when something LockedOut needs isn't allowed yet).
     var showPermissions = false
@@ -317,7 +315,7 @@ final class AppModel {
     var uninstallBlockedReason: String? {
         if policy.isEnforced || !locks.isEmpty {
             let until = (locks.map(\.until) + [policy.enforcedUntil].compactMap { $0 }).max()
-            return "An enforced block is active\(until.map { " until " + $0.formatted(date: .omitted, time: .shortened) } ?? ""). You can uninstall when it ends."
+            return "A locked block is running\(until.map { " until " + $0.formatted(date: .omitted, time: .shortened) } ?? ""). You can uninstall when it ends."
         }
         if daemonStatus == .installedByScript {
             return "The background service was installed with install.sh. Run “sudo ./scripts/uninstall.sh” in Terminal instead."

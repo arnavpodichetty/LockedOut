@@ -14,6 +14,7 @@ struct MenuView: View {
     @State private var customMinutes = 0
     @State private var enforce = false
     @State private var confirmEnforce = false
+    @State private var askPassword = false
 
     private let durations = [30, 60, 240, 1440]
 
@@ -64,7 +65,15 @@ struct MenuView: View {
             Button("Cancel", role: .cancel) {}
             Button("Start and Lock") { start(enforced: true) }
         } message: {
-            Text("Until it ends, you won’t be able to stop it, quit LockedOut, or uninstall LockedOut.")
+            Text("You won’t be able to stop it, quit LockedOut, or uninstall LockedOut until it ends.")
+        }
+        .passwordPrompt("Enter Password to Restart Block", confirm: "Restart", isPresented: $askPassword) {
+            if enforce {
+                // Let the password alert close before the next one opens.
+                Task { try? await Task.sleep(for: .milliseconds(300)); confirmEnforce = true }
+            } else {
+                start(enforced: false)
+            }
         }
     }
 
@@ -123,7 +132,7 @@ struct MenuView: View {
                 .padding(.top, 4)
 
             Button {
-                if enforce { confirmEnforce = true } else { start(enforced: false) }
+                begin()
             } label: {
                 Text(blockMinutes > 0 ? "\(model.startReplacesBlock ? "Restart" : "Block") for \(formatDuration(TimeInterval(blockMinutes * 60)))" : "Start Block")
                     .font(.system(size: 13, weight: .semibold))
@@ -158,6 +167,17 @@ struct MenuView: View {
         m >= 1440 ? "\(m / 1440)d" : m >= 60 ? "\(m / 60)h" : "\(m)m"
     }
 
+    /// Restarting replaces the running block, which ends it early, so it needs the password.
+    private func begin() {
+        if model.hasPassword && model.startReplacesBlock {
+            askPassword = true
+        } else if enforce {
+            confirmEnforce = true
+        } else {
+            start(enforced: false)
+        }
+    }
+
     private func start(enforced: Bool) {
         guard let id = chosenList, blockMinutes > 0 else { return }
         model.startBlock(blocklistIDs: [id], minutes: blockMinutes, enforced: enforced)
@@ -182,7 +202,6 @@ struct ActiveBlocks: View {
     /// Glass panels for the main window instead of menu cards.
     var large = false
     @State private var endingSession: FocusSession?
-    @State private var password = ""
 
     var body: some View {
         Group {
@@ -197,14 +216,9 @@ struct ActiveBlocks: View {
                            start: lock.createdAt, end: lock.until, locked: true, large: large, onEnd: nil)
             }
         }
-        .alert("Enter Password to End Block", isPresented: Binding(get: { endingSession != nil },
-                                                                   set: { if !$0 { endingSession = nil; password = "" } })) {
-            SecureField("Password", text: $password)
-            Button("Cancel", role: .cancel) { endingSession = nil; password = "" }
-            Button("End Block") {
-                if let s = endingSession, model.checkPassword(password) { model.endSession(s.id) }
-                endingSession = nil; password = ""
-            }
+        .passwordPrompt("Enter Password to End Block", confirm: "End Block",
+                        isPresented: Binding(get: { endingSession != nil }, set: { if !$0 { endingSession = nil } })) {
+            if let s = endingSession { model.endSession(s.id) }
         }
     }
 }

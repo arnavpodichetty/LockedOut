@@ -353,7 +353,7 @@ final class BrowserMonitor {
     // MARK: Browsers LockedOut can't see into
 
     /// A browser that refused Automation can't be checked, so LockedOut can't tell which pages
-    /// are open. Warn, then (by default) quit after 10 seconds. Only while websites are being blocked.
+    /// are open. Warn, then quit after 10 seconds. Only while websites are being blocked.
     private func handleUnreadable(_ app: NSRunningApplication, _ b: BrowserInfo) {
         guard isWatching, !app.isTerminated, countdowns[app.processIdentifier] == nil else { return }
         // Whole-site blocks already work in every browser through /etc/hosts.
@@ -363,13 +363,11 @@ final class BrowserMonitor {
 
         // A supported browser that didn't understand a script is LockedOut's problem, not the
         // user's: warn only. Quitting is for a refused permission.
-        let policy: UnreadableBrowserPolicy = refused[b.bundleID] == .unsupported ? .warnOnly : settings.unreadableBrowserPolicy
-        switch policy {
-        case .warnOnly:
+        if refused[b.bundleID] == .unsupported {
             if let last = lastWarned[b.bundleID], Date().timeIntervalSince(last) < 300 { return }
             lastWarned[b.bundleID] = Date()
             hud.show(symbol: "exclamationmark.triangle.fill", message: why, duration: 4)
-        case .quitAfterWarning:
+        } else {
             hud.show(symbol: "exclamationmark.triangle.fill", message: "\(why). It will quit in 10 seconds.", duration: 4)
             log.notice("\(b.name, privacy: .public) is unreadable during a block; quitting in 10 s")
             let pid = app.processIdentifier

@@ -13,6 +13,7 @@ struct HomePage: View {
     @State private var customMinutes = 0
     @State private var enforce = false
     @State private var confirmEnforce = false
+    @State private var askPassword = false
 
     private let durations = [30, 60, 240, 1440]
 
@@ -45,7 +46,15 @@ struct HomePage: View {
             Button("Cancel", role: .cancel) {}
             Button("Start and Lock") { start(enforced: true) }
         } message: {
-            Text("Until it ends, you won’t be able to stop it, quit LockedOut, or uninstall LockedOut.")
+            Text("You won’t be able to stop it, quit LockedOut, or uninstall LockedOut until it ends.")
+        }
+        .passwordPrompt("Enter Password to Restart Block", confirm: "Restart", isPresented: $askPassword) {
+            if enforce {
+                // Let the password alert close before the next one opens.
+                Task { try? await Task.sleep(for: .milliseconds(300)); confirmEnforce = true }
+            } else {
+                start(enforced: false)
+            }
         }
     }
 
@@ -136,7 +145,7 @@ struct HomePage: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Lock until it ends")
-                    Text("You won’t be able to stop it, quit LockedOut or change its blocklist early.")
+                    Text("You won’t be able to stop it, quit LockedOut, or uninstall LockedOut until it ends.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -147,7 +156,7 @@ struct HomePage: View {
             }
 
             Button {
-                if enforce { confirmEnforce = true } else { start(enforced: false) }
+                begin()
             } label: {
                 Label(blockMinutes > 0 ? "\(model.startReplacesBlock ? "Restart" : "Block") for \(formatDuration(TimeInterval(blockMinutes * 60)))" : "Start Block",
                       systemImage: enforce ? "lock.fill" : model.startReplacesBlock ? "arrow.clockwise" : "play.fill")
@@ -181,6 +190,17 @@ struct HomePage: View {
 
     private var blockMinutes: Int {
         FocusSession.minutes(custom: custom, preset: minutes, days: customDays, hours: customHours, minutes: customMinutes)
+    }
+
+    /// Restarting replaces the running block, which ends it early, so it needs the password.
+    private func begin() {
+        if model.hasPassword && model.startReplacesBlock {
+            askPassword = true
+        } else if enforce {
+            confirmEnforce = true
+        } else {
+            start(enforced: false)
+        }
     }
 
     private func start(enforced: Bool) {

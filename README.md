@@ -11,7 +11,7 @@ A free, open-source app and website blocker for macOS. While a block is running,
 - **Hide notifications** and red badges from blocked apps until the block ends.
 - **Exceptions** to keep the pages you need.
 - **Blocks of up to two weeks**, started in one click.
-- **Locked blocks** that can't be ended early, with an optional settings password.
+- **Locked blocks** that can't be ended early, and an optional password for ending or restarting any other block. Blocklists can't be edited while a block that uses them is running.
 - **Statistics** that stay on your Mac.
 
 ## Requirements
