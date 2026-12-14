@@ -19,14 +19,6 @@ A free, open-source app and website blocker for macOS. While a block is running,
 
 macOS 15 or later.
 
-## Getting started
-
-1. Open the DMG and drag LockedOut to Applications.
-2. The first time, right-click LockedOut and choose **Open**. macOS asks because the app isn’t notarized.
-3. When LockedOut asks, allow it in **System Settings › General › Login Items & Extensions**. Blocking doesn’t work until you do.
-4. Click **Allow** when macOS asks whether LockedOut can control your browsers. This is how it blocks specific pages and keywords.
-5. To hide notifications from blocked apps, turn on LockedOut in **System Settings › Privacy & Security › Full Disk Access**. macOS keeps notification settings in a protected place, so LockedOut needs this to change them.
-
 ## License
 
 MIT. See [LICENSE](LICENSE).
