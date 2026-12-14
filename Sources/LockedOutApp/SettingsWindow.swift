@@ -1,7 +1,7 @@
 import SwiftUI
 import LockedOutCore
 
-/// The settings window: a System Settings–style sidebar with one page per area.
+/// The main window's pages, picked from the tab bar in the title bar.
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     case home, blocklists, statistics, general
     var id: String { rawValue }
@@ -9,7 +9,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     var title: String {
         switch self {
         case .home: "Focus"
-        case .general: "General"
+        case .general: "Settings"
         case .blocklists: "Blocklists"
         case .statistics: "Statistics"
         }
@@ -17,41 +17,39 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
 
     var symbol: String {
         switch self {
-        case .home: "lock.fill"
+        case .home: "lock"
         case .general: "gearshape"
         case .blocklists: "nosign"
         case .statistics: "chart.bar"
         }
     }
-
-    var tint: Color {
-        switch self {
-        case .home: .black   // matches the app icon
-        case .general: .gray
-        case .blocklists: .red
-        case .statistics: .green
-        }
-    }
 }
 
-/// The main window: Focus (start and watch blocks) and the settings pages, in a sidebar.
+/// The main window: Focus (start and watch blocks) and the settings pages, switched with a
+/// tab bar centered in the title bar, so every page gets the full width.
 struct MainWindow: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        @Bindable var model = model
-        NavigationSplitView {
-            List(SettingsPage.allCases, selection: $model.mainPage) { p in
-                Label { Text(p.title) } icon: { SidebarIcon(symbol: p.symbol, tint: p.tint) }
-                    .tag(p)
-            }
-            .navigationSplitViewColumnWidth(210)
-        } detail: {
+        // Our own title bar look, the same on every page: the bar shows the window's background,
+        // a full-width line under it, and pages clipped below it so nothing scrolls behind the tabs.
+        // (The system's shading depends on which part of the page scrolls, which looked patchy.)
+        VStack(spacing: 0) {
+            Divider()
             detail
-                .navigationTitle(page == .home ? "LockedOut" : page.title)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
         }
-        .windowMinSize(width: 820, height: 600)
-        .launchPrompts()
+            .navigationTitle(page == .home ? "LockedOut" : page.title)
+            .toolbar(removing: .title)
+            .modifier(PlainTitleBar())
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    PageTabs(selection: Binding(get: { page }, set: { model.mainPage = $0 }))
+                }
+            }
+            .windowMinSize(width: 760, height: 600)
+            .launchPrompts()
     }
 
     private var page: SettingsPage { model.mainPage ?? .home }
@@ -66,23 +64,65 @@ struct MainWindow: View {
     }
 }
 
-/// White symbol on a colored rounded square, like System Settings.
-struct SidebarIcon: View {
-    let symbol: String
-    let tint: Color
+/// Icon-and-title tabs with a sliding highlight. On macOS 26 the toolbar puts them in a glass
+/// capsule; older versions get a material one.
+struct PageTabs: View {
+    @Binding var selection: SettingsPage
+    @Namespace private var highlight
+
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 20, height: 20)
-            .background(tint.gradient, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            // A faint edge keeps the black tile visible on a dark sidebar.
-            .overlay {
-                if tint == .black {
-                    RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
+        HStack(spacing: 2) {
+            ForEach(SettingsPage.allCases) { p in
+                let selected = p == selection
+                Button {
+                    withAnimation(.snappy(duration: 0.25)) { selection = p }
+                } label: {
+                    Label(p.title, systemImage: p.symbol)
+                        .labelStyle(.titleAndIcon)   // toolbars show icons only by default
+                        .lineLimit(1)
+                        .fixedSize()                 // never truncate a title
+                        .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? Color.white : Color.primary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background {
+                            if selected {
+                                Capsule().fill(Color.accentColor.gradient)
+                                    .matchedGeometryEffect(id: "selection", in: highlight)
+                            }
+                        }
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .help(p.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
-            .accessibilityHidden(true)
+        }
+        .padding(3)
+        .modifier(TabBarBackground())
+    }
+}
+
+private struct PlainTitleBar: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content
+                .scrollEdgeEffectHidden(true, for: .top)
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        } else {
+            content.toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        }
+    }
+}
+
+private struct TabBarBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content
+        } else {
+            content.background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.1)))
+        }
     }
 }
 

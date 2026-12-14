@@ -9,14 +9,14 @@ struct MenuView: View {
     @State private var selectedList: UUID?
     @State private var minutes = 60
     @State private var custom = false
-    @State private var customDays = 1
+    @State private var customDays = 0
     @State private var customHours = 0
     @State private var customMinutes = 0
     @State private var enforce = false
     @State private var confirmEnforce = false
     @State private var askPassword = false
 
-    private let durations = [30, 60, 240, 1440]
+    private let durations = [30, 45, 60, 120]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -58,17 +58,17 @@ struct MenuView: View {
                     Task { await model.flushSave(); NSApp.terminate(nil) }
                 }
                 .keyboardShortcut("q", modifiers: .command)
-                .help(model.policy.isEnforced ? "LockedOut can’t be quit during a locked block." : "")
+                .help(model.policy.isEnforced ? "LockedOut can’t be quit during a lockdown." : "")
             }
             .padding(.horizontal, 5).padding(.vertical, 5)
         }
         .frame(width: 300)
         .task { await model.refreshDaemon() }
-        .alert("Lock this block?", isPresented: $confirmEnforce) {
+        .alert("Start a Lockdown?", isPresented: $confirmEnforce) {
             Button("Cancel", role: .cancel) {}
-            Button("Start and Lock") { start(enforced: true) }
+            Button("Start Lockdown") { start(enforced: true) }
         } message: {
-            Text("You won’t be able to stop it, quit LockedOut, or uninstall LockedOut until it ends.")
+            Text("No ending early, no breaks, no quitting or uninstalling LockedOut until it’s over.")
         }
         .passwordPrompt("Enter Password to Restart Block", confirm: "Restart", isPresented: $askPassword) {
             if enforce {
@@ -94,7 +94,8 @@ struct MenuView: View {
     }
 
     private var statusText: String {
-        if model.policy.isActive { return model.policy.isEnforced ? "Locked" : "Blocking" }
+        if model.policy.isActive { return model.policy.isEnforced ? "Lockdown" : "Blocking" }
+        if model.breakEnds != nil { return "On a break" }
         let focus = model.stats.day(Date()).focusSeconds
         return focus >= 60 ? "\(formatDuration(focus)) focused today" : "Not blocking"
     }
@@ -131,7 +132,7 @@ struct MenuView: View {
                     .padding(.horizontal, 4).padding(.top, 6)
             }
 
-            SwitchRow(title: "Lock until it ends", detail: "Can’t be stopped early", isOn: $enforce)
+            SwitchRow(title: "Lockdown", detail: "Can’t be ended early", isOn: $enforce)
                 .padding(.top, 4)
 
             Button {
@@ -149,7 +150,7 @@ struct MenuView: View {
             .padding(.horizontal, 4).padding(.top, 8).padding(.bottom, 2)
 
             if let locked = model.lockedSession {
-                Text("Locked until \(locked.end.formatted(date: .omitted, time: .shortened)).")
+                Text("Lockdown until \(locked.end.formatted(date: .omitted, time: .shortened)).")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
             } else if model.startReplacesBlock {
@@ -199,7 +200,7 @@ extension AppModel {
     var hasStatusCallouts: Bool { !daemonStatus.isOn || browserProblem != nil || lastError != nil }
 }
 
-/// Every running block, with End buttons (behind the password, if one is set).
+/// Every running block, with Break and End buttons (End is behind the password, if one is set).
 struct ActiveBlocks: View {
     @Environment(AppModel.self) private var model
     /// Glass panels for the main window instead of menu cards.
@@ -210,19 +211,30 @@ struct ActiveBlocks: View {
         Group {
             ForEach(model.activeSessions) { session in
                 let locked = session.enforced || model.lockedUntil(session: session.id) != nil
-                ActiveCard(symbol: locked ? "lock.fill" : "lock", title: session.name,
-                           start: session.start, end: session.end, locked: locked, large: large,
-                           onEnd: { if model.hasPassword { endingSession = session } else { model.endSession(session.id) } })
+                ActiveCard(symbol: session.isDailyLimit ? "hourglass" : locked ? "lock.fill" : "lock", title: session.name,
+                           start: session.start, end: session.end, large: large,
+                           trailing: trailing(for: session, locked: locked))
             }
             ForEach(model.otherLocks) { lock in
                 ActiveCard(symbol: "lock.fill", title: lock.reason,
-                           start: lock.createdAt, end: lock.until, locked: true, large: large, onEnd: nil)
+                           start: lock.createdAt, end: lock.until, large: large, trailing: .locked)
             }
         }
         .passwordPrompt("Enter Password to End Block", confirm: "End Block",
                         isPresented: Binding(get: { endingSession != nil }, set: { if !$0 { endingSession = nil } })) {
             if let s = endingSession { model.endSession(s.id) }
         }
+    }
+
+    private func trailing(for session: FocusSession, locked: Bool) -> ActiveCard.Trailing {
+        if session.isDailyLimit { return .dailyLimit }
+        if locked { return .locked }
+        if session.isOnBreak(at: Date()), let until = session.breakEnd {
+            return .onBreak(until: until) { model.endBreak(session.id) }
+        }
+        return .controls(nextBreak: model.config.nextBreakAllowed(at: Date()),
+                         takeBreak: { model.startBreak(session.id, minutes: $0) },
+                         end: { if model.hasPassword { endingSession = session } else { model.endSession(session.id) } })
     }
 }
 
@@ -269,15 +281,26 @@ struct SectionHeader: View {
     }
 }
 
-/// A running block: icon in a circle with a progress ring, name, countdown, End.
+/// A running block: icon in a circle with a progress ring, name, countdown, and what can be
+/// done about it.
 struct ActiveCard: View {
+    enum Trailing {
+        /// Can't be paused or ended early.
+        case locked
+        /// Blocked until midnight by a daily limit.
+        case dailyLimit
+        /// Break (once `nextBreak` has passed, or now if nil) and End.
+        case controls(nextBreak: Date?, takeBreak: (Int) -> Void, end: () -> Void)
+        /// On a break until `until`.
+        case onBreak(until: Date, endBreak: () -> Void)
+    }
+
     let symbol: String
     let title: String
     let start: Date
     let end: Date
-    let locked: Bool
     var large = false
-    let onEnd: (() -> Void)?
+    let trailing: Trailing
 
     var body: some View {
         if large {
@@ -288,52 +311,108 @@ struct ActiveCard: View {
         }
     }
 
+    private var breakEnd: Date? { if case .onBreak(let until, _) = trailing { until } else { nil } }
+
     private var content: some View {
-        HStack(spacing: large ? 14 : 10) {
-            TimelineView(.periodic(from: .now, by: 15)) { context in
+        // Redrawn every few seconds so Break turns on when the time between breaks has passed.
+        TimelineView(.periodic(from: .now, by: 5)) { context in
+            let onBreak = breakEnd.map { $0 > context.date } ?? false
+            HStack(spacing: large ? 14 : 10) {
                 ZStack {
-                    Circle().fill(Color.accentColor.gradient)
-                    Image(systemName: symbol)
-                        .font(.system(size: large ? 19 : 13, weight: .semibold))
+                    Circle().fill(onBreak ? AnyShapeStyle(Color.orange.gradient) : AnyShapeStyle(Color.accentColor.gradient))
+                    Image(systemName: onBreak ? "cup.and.saucer.fill" : symbol)
+                        .font(.system(size: large ? 17 : 12, weight: .semibold))
                         .foregroundStyle(.white)
                     if end > start {
                         let progress = min(1, max(0, context.date.timeIntervalSince(start) / end.timeIntervalSince(start)))
                         Circle().inset(by: -3).stroke(.quaternary, lineWidth: 2.5)
                         Circle().inset(by: -3).trim(from: 0, to: progress)
-                            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                            .stroke(onBreak ? Color.orange : Color.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                     }
                 }
                 .frame(width: large ? 44 : 28, height: large ? 44 : 28)
                 .padding(large ? 4 : 3)
-            }
-            .accessibilityHidden(true)
+                .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: large ? 16 : 13, weight: large ? .semibold : .medium)).lineLimit(1)
-                HStack(spacing: 0) {
-                    Text(timerInterval: Date()...max(Date(), end), countsDown: true).monospacedDigit()
-                    Text(" left")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: large ? 16 : 13, weight: large ? .semibold : .medium)).lineLimit(1)
+                    subtitle(now: context.date, onBreak: onBreak)
+                        .font(.system(size: large ? 13 : 11))
+                        .lineLimit(1)
                 }
-                .font(.system(size: large ? 13 : 11))
-                .foregroundStyle(.secondary)
+                Spacer(minLength: 6)
+                buttons(now: context.date)
             }
-            Spacer(minLength: 6)
-            if locked {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .help("Locked until it ends")
-                    .accessibilityLabel("Locked")
-            } else if let onEnd {
-                Button("End", action: onEnd)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private func subtitle(now: Date, onBreak: Bool) -> some View {
+        if onBreak, let breakEnd {
+            HStack(spacing: 0) {
+                Text("On a break · resumes in ")
+                Text(timerInterval: now...max(now, breakEnd), countsDown: true).monospacedDigit()
+            }
+            .foregroundStyle(.orange)
+        } else {
+            HStack(spacing: 0) {
+                Text(timerInterval: now...max(now, end), countsDown: true).monospacedDigit()
+                Text(" left")
+                if case .controls(let next?, _, _) = trailing, next > now {
+                    Text(" · next break in \(formatDuration(max(60, next.timeIntervalSince(now))))")
+                }
+            }
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private func buttons(now: Date) -> some View {
+        switch trailing {
+        case .locked:
+            Image(systemName: "lock.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .help("Lockdown: can’t be ended early")
+                .accessibilityLabel("Lockdown")
+        case .dailyLimit:
+            Text("Daily limit")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .help("This list’s time ran out today. It’s blocked until midnight.")
+        case .controls(let next, let takeBreak, let end):
+            let available = next.map { $0 <= now } ?? true
+            HStack(spacing: 6) {
+                Menu {
+                    ForEach(AppSettings.breakLengthChoices, id: \.self) { m in
+                        Button("\(m) Minute\(m == 1 ? "" : "s")") { takeBreak(m) }
+                    }
+                } label: {
+                    Text("Break")
+                }
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .glassButtonStyle()
+                .buttonBorderShape(.capsule)
+                .controlSize(large ? .large : .small)
+                .disabled(!available)
+                .help(available ? "Stop blocking for a few minutes. The block starts again by itself."
+                                : "Your next break is at \(next?.formatted(date: .omitted, time: .shortened) ?? "")")
+                .accessibilityLabel("Take a break from \(title)")
+                Button("End", action: end)
                     .glassButtonStyle()
                     .buttonBorderShape(.capsule)
                     .controlSize(large ? .large : .small)
                     .accessibilityLabel("End \(title)")
             }
+        case .onBreak(_, let endBreak):
+            Button("End Break", action: endBreak)
+                .glassButtonStyle(prominent: true)
+                .buttonBorderShape(.capsule)
+                .controlSize(large ? .large : .small)
+                .help("Start blocking again now")
         }
-        .accessibilityElement(children: .contain)
     }
 }
 

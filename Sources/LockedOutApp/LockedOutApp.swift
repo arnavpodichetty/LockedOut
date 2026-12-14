@@ -17,6 +17,11 @@ struct LockedOutApp: App {
             try? DaemonService.setLaunchAtLogin(false)
             exit(0)
         }
+        if CommandLine.arguments.contains("--service-status") {
+            // Used by dev-install.sh: print the daemon's registration status without changing it.
+            print("status: \(DaemonService.status)")
+            exit(0)
+        }
         if CommandLine.arguments.contains("--register-services") {
             // Scripted setup: register the daemon and print its status, then exit.
             do { try DaemonService.register() } catch { print("register: \(error.localizedDescription)") }
@@ -90,6 +95,13 @@ struct LockedOutApp: App {
                 OpenPageButton(title: "Settings…", page: .general)
                     .environment(model)
                     .keyboardShortcut(",", modifiers: .command)
+            }
+            // The standard About window, showing "Version 1.3" without the build number after it.
+            CommandGroup(replacing: .appInfo) {
+                Button("About LockedOut") {
+                    NSApp.orderFrontStandardAboutPanel(options: [.applicationVersion: Updater.currentVersion, .version: ""])
+                    NSApp.activate()
+                }
             }
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesButton()
@@ -167,7 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if model.policy.isEnforced && !systemQuit {
                 let alert = NSAlert()
                 alert.messageText = "LockedOut Can’t Quit Right Now"
-                alert.informativeText = "A locked block is running\(model.policy.enforcedUntil.map { " until " + $0.formatted(date: .omitted, time: .shortened) } ?? ""). You can quit when it ends."
+                alert.informativeText = "A lockdown is running\(model.policy.enforcedUntil.map { " until " + $0.formatted(date: .omitted, time: .shortened) } ?? ""). You can quit when it ends."
                 alert.alertStyle = .informational
                 NSApp.activate()
                 alert.runModal()

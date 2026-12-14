@@ -64,7 +64,7 @@ final class Updater: NSObject, SPUUpdaterDelegate {
             waitingForBlockToEnd = true
             let alert = NSAlert()
             alert.messageText = "Update Will Install After This Block"
-            alert.informativeText = "LockedOut \(item.displayVersionString) is ready. It installs automatically when the locked block ends."
+            alert.informativeText = "LockedOut \(item.displayVersionString) is ready. It installs automatically when the lockdown ends."
             alert.alertStyle = .informational
             NSApp.activate()
             alert.runModal()

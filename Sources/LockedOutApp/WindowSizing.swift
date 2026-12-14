@@ -71,6 +71,9 @@ private struct WindowLimits: NSViewRepresentable {
             }
             switch mode {
             case .min(let size):
+                // MainWindow draws its own full-width line under the title bar; the system one is
+                // drawn only above scroll views, which gave Blocklists half a line.
+                window.titlebarSeparatorStyle = .none
                 window.contentMinSize = size
                 window.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
             case .fixed:

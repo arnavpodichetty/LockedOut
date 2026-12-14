@@ -175,7 +175,9 @@ final class BrowserMonitor {
             observers.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 MainActor.assumeIsolated {
-                    guard let self, let app, self.isWatching else { return }
+                    guard let self, let app else { return }
+                    if name == NSWorkspace.didLaunchApplicationNotification { self.askOnFirstLaunch(app) }
+                    guard self.isWatching else { return }
                     self.appeared(app)
                 }
             })
@@ -198,6 +200,23 @@ final class BrowserMonitor {
     }
 
     private var isWatching: Bool { !matcher.isEmpty && !paused }
+
+    /// Browsers asked for Automation permission at launch since LockedOut started.
+    private var askedAtLaunch: Set<String> = []
+
+    /// The first time a browser is opened, asks macOS for permission right away (once), so
+    /// page and keyword blocking is ready before a block needs it. During a block the watcher
+    /// asks on its own. Waits until onboarding, which asks for every browser itself.
+    private func askOnFirstLaunch(_ app: NSRunningApplication) {
+        guard settings.onboardingComplete, !isWatching, let b = BrowserCatalog.info(bundleID: app.bundleIdentifier),
+              askedAtLaunch.insert(b.bundleID).inserted else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(2))   // a just-launched browser can't answer yet
+            var s = await BrowserAccess.status(b)
+            if s == .needsPermission { s = await BrowserAccess.requestPermission(b) }
+            BrowserAccess.remember(s, for: b.bundleID)
+        }
+    }
 
     func update(policy newPolicy: ActivePolicy, settings newSettings: AppSettings, hostsActive newHostsActive: Bool) {
         settings = newSettings

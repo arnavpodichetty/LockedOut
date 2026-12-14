@@ -29,6 +29,8 @@ final class AppModel {
         return m
     }()
     var stats = UsageStats()
+    /// Today's time on blocklists with a daily limit. Kept in UserDefaults; see `saveLimitUsage`.
+    var limitUsage = DailyLimitUsage.loadSaved()
     @ObservationIgnored var submittedLocks: [UUID: Date] = [:]
     @ObservationIgnored lazy var usage = UsageTracker(model: self)
     var showOnboarding = false
@@ -196,13 +198,22 @@ final class AppModel {
         return config.sessions.filter { $0.start <= now && now < $0.end }
     }
 
-    /// Ends a session early. Enforced sessions can't be ended (the UI never offers it, and
-    /// their lock in the daemon keeps blocking anyway).
+    /// Ends a block now. Locked blocks and daily limits can't be ended (the UI never offers it,
+    /// and a locked block's lock in the daemon keeps blocking anyway).
     func endSession(_ id: UUID) {
-        guard let s = config.sessions.first(where: { $0.id == id }), !s.enforced else { return }
+        guard let s = config.sessions.first(where: { $0.id == id }), s.canEnd else { return }
         mutate { c in
             if let i = c.sessions.firstIndex(where: { $0.id == id }) { c.sessions[i].end = Date() }
         }
+    }
+
+    /// Stops blocking for 1, 5 or 10 minutes; the block starts again by itself.
+    func startBreak(_ id: UUID, minutes: Int) {
+        mutate { $0.startBreak(id, minutes: minutes, now: Date()) }
+    }
+
+    func endBreak(_ id: UUID) {
+        mutate { $0.endBreak(id, now: Date()) }
     }
 
     // MARK: Daemon
@@ -315,7 +326,7 @@ final class AppModel {
     var uninstallBlockedReason: String? {
         if policy.isEnforced || !locks.isEmpty {
             let until = (locks.map(\.until) + [policy.enforcedUntil].compactMap { $0 }).max()
-            return "A locked block is running\(until.map { " until " + $0.formatted(date: .omitted, time: .shortened) } ?? ""). You can uninstall when it ends."
+            return "A lockdown is running\(until.map { " until " + $0.formatted(date: .omitted, time: .shortened) } ?? ""). You can uninstall when it ends."
         }
         if daemonStatus == .installedByScript {
             return "The background service was installed with install.sh. Run “sudo ./scripts/uninstall.sh” in Terminal instead."

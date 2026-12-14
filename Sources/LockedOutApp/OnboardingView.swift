@@ -133,7 +133,7 @@ struct OnboardingView: View {
         VStack(spacing: 18) {
             StepIcon(symbol: "lock.fill", tint: .green)
             Text("You’re Ready").font(.title.weight(.semibold))
-            Text("Pick a blocklist and a length on the Focus page, then click Block. Messaging, Entertainment and Everything are ready to go, and you can make your own under Blocklists.")
+            Text("Pick a blocklist and a length on the Focus page, then click Block. Ready-made lists like Messaging, Social Media, Gaming and Everything are there to start with, and you can make your own under Blocklists.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 440)
         }
     }
@@ -198,10 +198,53 @@ struct BrowserSetupList: View {
     var boxed = true
     /// Shows macOS's permission prompt right away for each open browser that hasn't been asked.
     var askOnAppear = false
+    /// Shrinks to one line once every browser is ready (Settings), with a button to see them.
+    var collapseWhenReady = false
     @State private var statuses: [String: BrowserAccess.Status] = [:]
     @State private var browsers = BrowserAccess.installed
+    @State private var expanded = false
+
+    private func status(_ b: BrowserInfo) -> BrowserAccess.Status {
+        BrowserAccess.shown(statuses[b.bundleID] ?? .unknown, for: b.bundleID)
+    }
+
+    private var allReady: Bool { !browsers.isEmpty && browsers.allSatisfy { status($0) == .ready } }
 
     var body: some View {
+        Group {
+            if collapseWhenReady && allReady && !expanded {
+                HStack(spacing: 10) {
+                    Label("Page and keyword blocking is on in all your browsers", systemImage: "checkmark.circle.fill")
+                        .symbolRenderingMode(.multicolor)
+                    Spacer()
+                    Button("Show Browsers") { withAnimation(.snappy) { expanded = true } }
+                        .controlSize(.small)
+                }
+            } else {
+                list
+            }
+        }
+        .task {
+            if askOnAppear {
+                for b in browsers where !Task.isCancelled {
+                    var s = await BrowserAccess.status(b)
+                    if s == .needsPermission { s = await BrowserAccess.requestPermission(b) }
+                    BrowserAccess.remember(s, for: b.bundleID)
+                    statuses[b.bundleID] = s
+                }
+            }
+            while !Task.isCancelled {
+                for b in browsers {
+                    let s = await BrowserAccess.status(b)
+                    BrowserAccess.remember(s, for: b.bundleID)
+                    statuses[b.bundleID] = s
+                }
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
+    private var list: some View {
         VStack(spacing: 0) {
             ForEach(browsers, id: \.bundleID) { b in
                 HStack(spacing: 10) {
@@ -219,30 +262,25 @@ struct BrowserSetupList: View {
             }
         }
         .background(boxed ? AnyShapeStyle(.quaternary.opacity(0.4)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .task {
-            if askOnAppear {
-                for b in browsers where !Task.isCancelled {
-                    let s = await BrowserAccess.status(b)
-                    statuses[b.bundleID] = s == .needsPermission ? await BrowserAccess.requestPermission(b) : s
-                }
-            }
-            while !Task.isCancelled {
-                for b in browsers { statuses[b.bundleID] = await BrowserAccess.status(b) }
-                try? await Task.sleep(for: .seconds(2))
-            }
-        }
     }
 
     @ViewBuilder private func statusView(_ b: BrowserInfo) -> some View {
-        switch statuses[b.bundleID] ?? .unknown {
+        switch status(b) {
         case .ready:
             Label("Ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green).labelStyle(.titleAndIcon)
         case .denied:
             Button("Open Settings…") { BrowserAccess.openAutomationSettings() }.controlSize(.small)
         case .needsPermission:
-            Button("Allow…") { Task { statuses[b.bundleID] = await BrowserAccess.requestPermission(b) } }.controlSize(.small)
+            Button("Allow…") {
+                Task {
+                    let s = await BrowserAccess.requestPermission(b)
+                    BrowserAccess.remember(s, for: b.bundleID)
+                    statuses[b.bundleID] = s
+                }
+            }
+            .controlSize(.small)
         case .notRunning:
-            Text("Open it to allow").font(.callout).foregroundStyle(.secondary)
+            Text("Asks when you open it").font(.callout).foregroundStyle(.secondary)
         case .unknown:
             ProgressView().controlSize(.small)
         }

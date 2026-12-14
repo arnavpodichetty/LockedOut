@@ -41,20 +41,49 @@ enum BrowserAccess {
         return AEDeterminePermissionToAutomateTarget(desc, typeWildCard, typeWildCard, ask)
     }
 
+    // MARK: Remembered approvals
+    // macOS can only be asked about a browser while it's running, so approvals are remembered
+    // to show a closed browser as ready instead of "not set up".
+
+    private static let approvedKey = "approvedBrowsers"
+
+    static func wasApproved(_ bundleID: String) -> Bool {
+        (UserDefaults.standard.stringArray(forKey: approvedKey) ?? []).contains(bundleID)
+    }
+
+    /// Records what macOS just said about a browser. Only definite answers change anything.
+    static func remember(_ status: Status, for bundleID: String) {
+        var ids = Set(UserDefaults.standard.stringArray(forKey: approvedKey) ?? [])
+        switch status {
+        case .ready: guard ids.insert(bundleID).inserted else { return }
+        case .denied, .needsPermission: guard ids.remove(bundleID) != nil else { return }
+        case .notRunning, .unknown: return
+        }
+        UserDefaults.standard.set(ids.sorted(), forKey: approvedKey)
+    }
+
+    /// The status to show: a closed browser that was approved before counts as ready.
+    static func shown(_ status: Status, for bundleID: String) -> Status {
+        switch status {
+        case .notRunning, .unknown: wasApproved(bundleID) ? .ready : status
+        default: status
+        }
+    }
+
     static func openAutomationSettings() {
         if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") { NSWorkspace.shared.open(u) }
     }
 }
 
-/// Settings › General: which browsers LockedOut can check.
+/// The Settings tab: which browsers LockedOut can check.
 struct BrowserExtensionSection: View {
     var body: some View {
         GlassSection {
-            BrowserSetupList(boxed: false)
+            BrowserSetupList(boxed: false, collapseWhenReady: true)
         } header: {
             Text("Browsers")
         } footer: {
-            Text("Pages and keywords are blocked in Safari, Chrome, Arc, Brave, Edge and other Chromium browsers.")
+            Text("Whole websites need no setup. For pages and keywords, macOS asks once per browser.")
         }
     }
 }

@@ -66,3 +66,17 @@ actor ConfigStore {
         try? FileManager.default.removeItem(atPath: directory)
     }
 }
+
+extension DailyLimitUsage {
+    private static let defaultsKey = "dailyLimitUsage"
+
+    static func loadSaved() -> DailyLimitUsage {
+        guard let data = UserDefaults.standard.data(forKey: defaultsKey),
+              let usage = try? JSONDecoder().decode(DailyLimitUsage.self, from: data) else { return DailyLimitUsage() }
+        return usage
+    }
+
+    func save() {
+        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.defaultsKey) }
+    }
+}

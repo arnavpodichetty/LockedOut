@@ -9,120 +9,35 @@ struct GeneralSettingsView: View {
     @State private var removePassword = false
     @AppStorage(AppPresence.menuBarKey) private var showInMenuBar = false
     @AppStorage(AppPresence.hideDockKey) private var hideDockIcon = false
-    @AppStorage(HomePage.listCountKey) private var homeListCount = HomePage.listCountRange.upperBound
 
     private var settings: Binding<AppSettings> {
         Binding(get: { model.config.settings }, set: { new in model.updateSettings { $0 = new } })
     }
 
+    /// The Settings tab is split into a few short pages instead of one long one.
+    enum Category: String, CaseIterable, Identifiable {
+        case general, blocking, about
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .general: "General"
+            case .blocking: "Blocking"
+            case .about: "About"
+            }
+        }
+    }
+
+    @AppStorage("settingsCategory") private var category: Category = .general
+
     var body: some View {
         GlassForm {
-            GlassSection("Background Service") {
-                LabeledContent {
-                    HStack(spacing: 10) {
-                        serviceStatus
-                        if !model.daemonStatus.isOn && model.daemonStatus != .requiresApproval {
-                            Button("Turn On…") { model.enableDaemon() }
-                        }
-                    }
-                } label: {
-                    Text("Status")
-                    Text("Blocks websites in every browser and keeps blocks running if LockedOut is quit.")
-                }
-                if model.daemonStatus == .requiresApproval {
-                    LoginItemsSteps()
-                }
-                Toggle("Open LockedOut at login", isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, on in
-                        do { try DaemonService.setLaunchAtLogin(on) } catch {
-                            model.lastError = error.localizedDescription
-                            launchAtLogin = DaemonService.launchAtLogin
-                        }
-                    }
-            }
+            CategorySwitcher(selection: $category)
+                .frame(maxWidth: .infinity)
 
-            GlassSection("Dock and Menu Bar") {
-                Toggle(isOn: $showInMenuBar) {
-                    Text("Show in the menu bar")
-                    Text("Start and check blocks from the menu bar without opening the window.")
-                }
-                Toggle(isOn: $hideDockIcon) {
-                    Text("Hide from the Dock")
-                    Text("LockedOut stays in the menu bar only.")
-                }
-                .disabled(!showInMenuBar)
-            }
-            .onChange(of: showInMenuBar) { _, on in
-                if !on { hideDockIcon = false }
-                AppPresence.apply()
-            }
-            .onChange(of: hideDockIcon) {
-                AppPresence.apply()
-                // Leaving the Dock deactivates the app; keep this window in front.
-                DispatchQueue.main.async { NSApp.activate() }
-            }
-
-            GlassSection("Home") {
-                Stepper(value: $homeListCount, in: HomePage.listCountRange) {
-                    Text("Blocklists to show: \(homeListCount)")
-                    Text("The rest are under More when you start a block.")
-                }
-            }
-
-            GlassSection("Blocking") {
-                Toggle("Show an alert when something is blocked", isOn: settings.showHUD)
-                Toggle(isOn: settings.hideBlockedNotifications) {
-                    Text("Hide notifications from blocked apps")
-                    Text("Turns off notifications and red badges for blocked apps, and turns them back on when the block ends.")
-                }
-                if model.notificationsNeedAccess {
-                    LabeledContent {
-                        Button("Allow…") { NotificationSilencer.openFullDiskAccessSettings() }
-                    } label: {
-                        Text("Full Disk Access")
-                        Text("Needed to hide notifications. Turn on LockedOut in Privacy & Security › Full Disk Access.")
-                    }
-                }
-            }
-
-            BrowserExtensionSection()
-
-            UpdatesSection()
-
-            GlassSection("Privacy") {
-                Toggle(isOn: settings.trackUsage) {
-                    Text("Keep usage statistics")
-                    Text("Which apps and websites you use, stored only on this Mac.")
-                }
-            }
-
-            GlassSection {
-                LabeledContent("End Block Password") {
-                    HStack {
-                        Button(model.hasPassword ? "Change…" : "Set Password…") { showPassword = true }
-                        if model.hasPassword {
-                            Button("Remove…") { removePassword = true }
-                        }
-                    }
-                }
-            } header: {
-                Text("Password")
-            } footer: {
-                Text("Asks for a password before a block can be ended or restarted early. Choose one you won’t remember on impulse, or have someone else set it.")
-            }
-
-            GlassSection("Uninstall") {
-                LabeledContent {
-                    Button("Uninstall…", role: .destructive) { showUninstall = true }
-                        .disabled(model.uninstallBlockedReason != nil)
-                } label: {
-                    Text("Uninstall LockedOut")
-                    if let reason = model.uninstallBlockedReason {
-                        Text(reason)
-                    } else {
-                        Text("Removes LockedOut and everything it changed on this Mac.")
-                    }
-                }
+            switch category {
+            case .general: generalPage
+            case .blocking: blockingPage
+            case .about: aboutPage
             }
         }
         .task { await model.refreshDaemon() }
@@ -130,6 +45,121 @@ struct GeneralSettingsView: View {
         .sheet(isPresented: $showPassword) { PasswordSheet() }
         .passwordPrompt("Enter Current Password", confirm: "Remove Password", isPresented: $removePassword) {
             model.setPassword(nil)
+        }
+        .onChange(of: showInMenuBar) { _, on in
+            if !on { hideDockIcon = false }
+            AppPresence.apply()
+        }
+        .onChange(of: hideDockIcon) {
+            AppPresence.apply()
+            // Leaving the Dock deactivates the app; keep this window in front.
+            DispatchQueue.main.async { NSApp.activate() }
+        }
+        .onChange(of: launchAtLogin) { _, on in
+            do { try DaemonService.setLaunchAtLogin(on) } catch {
+                model.lastError = error.localizedDescription
+                launchAtLogin = DaemonService.launchAtLogin
+            }
+        }
+    }
+
+    // MARK: General
+
+    @ViewBuilder private var generalPage: some View {
+        GlassSection("Background Service") {
+            LabeledContent {
+                HStack(spacing: 10) {
+                    serviceStatus
+                    if !model.daemonStatus.isOn && model.daemonStatus != .requiresApproval {
+                        Button("Turn On…") { model.enableDaemon() }
+                    }
+                }
+            } label: {
+                Text("Status")
+                Text("Blocks websites in every browser and keeps blocks running if LockedOut is quit.")
+            }
+            if model.daemonStatus == .requiresApproval {
+                LoginItemsSteps()
+            }
+        }
+
+        GlassSection("App") {
+            Toggle("Open LockedOut at login", isOn: $launchAtLogin)
+            Toggle("Show in the menu bar", isOn: $showInMenuBar)
+            Toggle(isOn: $hideDockIcon) {
+                Text("Hide from the Dock")
+                if !showInMenuBar { Text("Needs the menu bar icon.") }
+            }
+            .disabled(!showInMenuBar)
+        }
+    }
+
+    // MARK: Blocking
+
+    @ViewBuilder private var blockingPage: some View {
+        GlassSection("While Blocking") {
+            Toggle("Show an alert when something is blocked", isOn: settings.showHUD)
+            Toggle(isOn: settings.hideBlockedNotifications) {
+                Text("Hide notifications from blocked apps")
+                Text("Turned back on when the block ends.")
+            }
+            if model.notificationsNeedAccess {
+                LabeledContent {
+                    Button("Allow…") { NotificationSilencer.openFullDiskAccessSettings() }
+                } label: {
+                    Text("Full Disk Access")
+                    Text("Needed to hide notifications.")
+                }
+            }
+        }
+
+        GlassSection("Breaks and Ending") {
+            LabeledContent {
+                Picker("Time between breaks", selection: settings.breakIntervalMinutes) {
+                    ForEach(AppSettings.breakIntervalChoices, id: \.self) { m in
+                        Text(m == 60 ? "1 hour" : "\(m) minutes").tag(m)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
+            } label: {
+                Text("Time between breaks")
+                Text("Breaks last 1, 5 or 10 minutes. Not during a lockdown.")
+            }
+            LabeledContent {
+                HStack {
+                    Button(model.hasPassword ? "Change…" : "Set…") { showPassword = true }
+                    if model.hasPassword {
+                        Button("Remove…") { removePassword = true }
+                    }
+                }
+            } label: {
+                Text("End Block Password")
+                Text("Asked for before a block is ended or restarted early.")
+            }
+        }
+
+        BrowserExtensionSection()
+    }
+
+    // MARK: About
+
+    @ViewBuilder private var aboutPage: some View {
+        UpdatesSection()
+
+        GlassSection("Data") {
+            Toggle(isOn: settings.trackUsage) {
+                Text("Keep usage statistics")
+                Text("Stored only on this Mac.")
+            }
+            LabeledContent {
+                Button("Uninstall…", role: .destructive) { showUninstall = true }
+                    .disabled(model.uninstallBlockedReason != nil)
+            } label: {
+                Text("Uninstall LockedOut")
+                Text(model.uninstallBlockedReason ?? "Removes LockedOut and everything it changed on this Mac.")
+            }
         }
     }
 
@@ -151,6 +181,44 @@ struct GeneralSettingsView: View {
     }
 }
 
+/// Settings' page switcher: quieter than the tab bar above it. A faint track, equal-width
+/// options, and a soft pill that slides to the chosen one.
+private struct CategorySwitcher: View {
+    @Binding var selection: GeneralSettingsView.Category
+    @Namespace private var pill
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(GeneralSettingsView.Category.allCases) { c in
+                let selected = c == selection
+                Button {
+                    withAnimation(.snappy(duration: 0.25)) { selection = c }
+                } label: {
+                    Text(c.title)
+                        .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                        .frame(width: 92)
+                        .padding(.vertical, 6)
+                        .background {
+                            if selected {
+                                Capsule()
+                                    .fill(Color.primary.opacity(0.12))
+                                    .matchedGeometryEffect(id: "pill", in: pill)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Color.primary.opacity(0.05), in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Settings category")
+    }
+}
+
 private struct UpdatesSection: View {
     @Bindable private var updater = Updater.shared
 
@@ -162,7 +230,7 @@ private struct UpdatesSection: View {
             } label: {
                 Text("Version \(Updater.currentVersion)")
                 if updater.waitingForBlockToEnd {
-                    Text("An update is ready and installs when the locked block ends.")
+                    Text("An update is ready and installs when the lockdown ends.")
                 }
             }
             Toggle(isOn: $updater.automaticallyChecks) {

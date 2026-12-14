@@ -29,7 +29,7 @@ struct BlocklistsPage: View {
                 Divider()
                 AddRemoveBar(add: { selection = model.addBlocklist() },
                              remove: { confirmDelete = true },
-                             canRemove: selection.map { model.lockedUntil(blocklist: $0) == nil } ?? false,
+                             canRemove: selection.map { canDelete($0) } ?? false,
                              extra: AnyView(addMenu))
             }
             .frame(width: 230)
@@ -98,7 +98,14 @@ struct BlocklistsPage: View {
         Button("Export as Text…") { export(id) }
         Divider()
         Button("Delete", role: .destructive) { selection = id; confirmDelete = true }
-            .disabled(model.lockedUntil(blocklist: id) != nil)
+            .disabled(!canDelete(id))
+        if !model.config.canDeleteBlocklist(id) {
+            Text("You need at least one blocklist")
+        }
+    }
+
+    private func canDelete(_ id: UUID) -> Bool {
+        model.lockedUntil(blocklist: id) == nil && model.config.canDeleteBlocklist(id)
     }
 
     private func importList() {
@@ -166,7 +173,17 @@ struct BlocklistEditor: View {
                     .labelsHidden()
                     .fixedSize()
                 }
+                let onlyOneOnHome = list.wrappedValue.showOnHome && !model.config.canHideFromHome(id)
+                Toggle(isOn: list.showOnHome) {
+                    Text("Show on Home")
+                    Text(onlyOneOnHome
+                         ? "At least one blocklist has to be on the Home page, so this one can’t be hidden."
+                         : "When off, this list doesn’t get a tile on the Home page. You can still start it from the menu bar.")
+                }
+                .disabled(onlyOneOnHome)
             }
+
+            DailyLimitSection(list: list)
 
             websitesSection
             exceptionsSection
@@ -352,6 +369,55 @@ struct BlocklistEditor: View {
     static let symbols = ["nosign", "message", "bubble.left.and.bubble.right", "tv", "play.rectangle", "gamecontroller", "cart",
                           "newspaper", "music.note", "camera", "film", "globe", "person.2", "briefcase", "book", "bolt",
                           "flame", "moon", "star", "heart", "doc.text"]
+}
+
+/// A daily limit for a blocklist: once its apps and sites have been used this long today,
+/// the list is blocked until midnight.
+struct DailyLimitSection: View {
+    @Environment(AppModel.self) private var model
+    @Binding var list: Blocklist
+
+    var body: some View {
+        GlassSection {
+            Toggle(isOn: Binding(get: { list.dailyLimitMinutes != nil },
+                                 set: { list.dailyLimitMinutes = $0 ? 30 : nil })) {
+                Text("Daily time limit")
+                Text("Use these apps and websites for a set time each day, then they’re blocked until midnight.")
+            }
+            if let minutes = list.dailyLimitMinutes {
+                LabeledContent("Time per day") {
+                    Picker("Time per day", selection: Binding(get: { minutes }, set: { list.dailyLimitMinutes = $0 })) {
+                        ForEach(Self.choices(including: minutes), id: \.self) { m in
+                            Text(formatDuration(TimeInterval(m * 60))).tag(m)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    LabeledContent("Used today") {
+                        Text(usedText(at: context.date)).monospacedDigit()
+                    }
+                }
+            }
+        } header: {
+            Text("Daily Limit")
+        } footer: {
+            if list.dailyLimitMinutes != nil {
+                Text("Time counts while one of the list’s apps is in front, or a browser shows one of its websites or keywords.")
+            }
+        }
+    }
+
+    private func usedText(at now: Date) -> String {
+        let used = model.limitUsage.used(list.id, at: now)
+        if model.config.dailyLimitSession(for: list.id, at: now) != nil { return "Time’s up until midnight" }
+        return "\(formatDuration(used)) of \(formatDuration(TimeInterval((list.dailyLimitMinutes ?? 0) * 60)))"
+    }
+
+    private static func choices(including m: Int) -> [Int] {
+        Array(Set(Blocklist.dailyLimitChoices + [m])).sorted()
+    }
 }
 
 struct WebRuleRow: View {

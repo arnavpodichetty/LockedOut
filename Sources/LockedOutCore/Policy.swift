@@ -100,7 +100,8 @@ public enum PolicyEngine {
                                 at date: Date) -> ActivePolicy {
         var policy = ActivePolicy()
 
-        for session in config.sessions where session.start <= date && date < session.end {
+        // A block on a break blocks nothing until the break ends.
+        for session in config.sessions where session.isBlocking(at: date) {
             let source = ActiveSource(id: session.id, kind: .session, name: session.name, until: session.end, enforced: session.enforced)
             add(source: source, blocklistIDs: session.blocklistIDs, config: config, to: &policy)
         }
@@ -132,6 +133,8 @@ public enum PolicyEngine {
         for s in config.sessions {
             candidates.append(s.start)
             candidates.append(s.end)
+            if let b = s.breakStart { candidates.append(b) }
+            if let b = s.breakEnd { candidates.append(b) }
         }
         for l in locks { candidates.append(l.until) }
         return candidates.filter { $0 > date }.min()

@@ -8,19 +8,14 @@ struct HomePage: View {
     @State private var selectedList: UUID?
     @State private var minutes = 60
     @State private var custom = false
-    @State private var customDays = 1
+    @State private var customDays = 0
     @State private var customHours = 0
     @State private var customMinutes = 0
     @State private var enforce = false
     @State private var confirmEnforce = false
     @State private var askPassword = false
-    @AppStorage(HomePage.listCountKey) private var listCount = HomePage.listCountRange.upperBound
 
-    private let durations = [30, 60, 240, 1440]
-
-    /// How many blocklists the start panel shows; the rest are under "More". Set in Settings › General.
-    static let listCountKey = "homeBlocklistCount"
-    static let listCountRange = 3...6
+    private let durations = [30, 45, 60, 120]
 
     var body: some View {
         ScrollView {
@@ -47,11 +42,11 @@ struct HomePage: View {
             .frame(maxWidth: .infinity)
         }
         .task { await model.refreshDaemon() }
-        .alert("Lock this block?", isPresented: $confirmEnforce) {
+        .alert("Start a Lockdown?", isPresented: $confirmEnforce) {
             Button("Cancel", role: .cancel) {}
-            Button("Start and Lock") { start(enforced: true) }
+            Button("Start Lockdown") { start(enforced: true) }
         } message: {
-            Text("You won’t be able to stop it, quit LockedOut, or uninstall LockedOut until it ends.")
+            Text("No ending early, no breaks, no quitting or uninstalling LockedOut until it’s over.")
         }
         .passwordPrompt("Enter Password to Restart Block", confirm: "Restart", isPresented: $askPassword) {
             if enforce {
@@ -87,13 +82,17 @@ struct HomePage: View {
     }
 
     private var headline: String {
-        if model.policy.isEnforced { return "Locked In" }
+        if model.policy.isEnforced { return "In Lockdown" }
+        if model.breakEnds != nil { return "On a Break" }
         return model.policy.isActive ? "Blocking" : "Ready to Focus"
     }
 
     private var subheadline: String {
         if let until = model.policy.blockedUntil, model.policy.isActive {
             return "Until \(until.formatted(date: Calendar.current.isDateInToday(until) ? .omitted : .abbreviated, time: .shortened))"
+        }
+        if let resumes = model.breakEnds {
+            return "Blocking starts again at \(resumes.formatted(date: .omitted, time: .shortened))"
         }
         return "Choose what to block and for how long."
     }
@@ -112,21 +111,10 @@ struct HomePage: View {
                         .glassButtonStyle()
                 }
             } else {
-                let (shown, more) = shownLists
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 10)], spacing: 10) {
-                    ForEach(shown) { list in
+                    ForEach(shownLists) { list in
                         BlocklistTile(list: list, selected: chosenList == list.id) { selectedList = list.id }
                     }
-                }
-                if !more.isEmpty {
-                    Menu("\(more.count) More") {
-                        ForEach(more) { list in
-                            Button { selectedList = list.id } label: { Label(list.name, systemImage: list.symbol) }
-                        }
-                    }
-                    .menuStyle(.button)
-                    .fixedSize()
-                    .glassButtonStyle()
                 }
             }
 
@@ -152,13 +140,13 @@ struct HomePage: View {
 
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Lock until it ends")
-                    Text("You won’t be able to stop it, quit LockedOut, or uninstall LockedOut until it ends.")
+                    Text("Lockdown")
+                    Text("No ending early, no breaks, no quitting or uninstalling LockedOut until it’s over.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 12)
-                Toggle("Lock until it ends", isOn: $enforce)
+                Toggle("Lockdown", isOn: $enforce)
                     .labelsHidden()
                     .toggleStyle(.switch)
             }
@@ -179,7 +167,7 @@ struct HomePage: View {
             .disabled(chosenList == nil || blockMinutes <= 0 || model.lockedSession != nil)
 
             if let locked = model.lockedSession {
-                Label("A locked block is running until \(locked.end.formatted(date: .omitted, time: .shortened)). You can start a new one when it ends.",
+                Label("In lockdown until \(locked.end.formatted(date: .omitted, time: .shortened)). You can start a new block when it’s over.",
                       systemImage: "lock.fill")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -193,20 +181,16 @@ struct HomePage: View {
         .glassPanel()
     }
 
-    /// The picked blocklist, or the first one if none was picked (or the picked one was deleted).
-    private var chosenList: UUID? { model.config.chosenList(selectedList) }
+    /// The picked blocklist if it still has a tile, otherwise the first tile.
+    private var chosenList: UUID? {
+        let shown = shownLists
+        if let id = selectedList, shown.contains(where: { $0.id == id }) { return id }
+        return shown.first?.id
+    }
 
-    /// The first `listCount` blocklists, with the chosen one swapped into the last spot if it's
-    /// further down; and the rest, for the More menu.
-    private var shownLists: (shown: [Blocklist], more: [Blocklist]) {
-        let all = model.config.blocklists
-        let count = listCount.clamped(to: Self.listCountRange)
-        var shown = Array(all.prefix(count))
-        if let id = chosenList, !shown.contains(where: { $0.id == id }), let chosen = model.config.blocklist(id) {
-            shown[shown.count - 1] = chosen
-        }
-        let ids = Set(shown.map(\.id))
-        return (shown, all.filter { !ids.contains($0.id) })
+    /// The blocklists with Show on Home turned on.
+    private var shownLists: [Blocklist] {
+        model.config.blocklists.filter(\.showOnHome)
     }
 
     private var blockMinutes: Int {
@@ -236,6 +220,7 @@ struct HomePage: View {
         VStack(alignment: .leading, spacing: 14) {
             PageSectionTitle("Today")
             TodayTiles()
+            LimitsToday()
         }
         .padding(22)
         .glassPanel()
@@ -254,6 +239,57 @@ struct TodayTiles: View {
             GlanceTile(symbol: "hand.raised.fill", tint: .red, value: "\(today.blocks)", label: today.blocks == 1 ? "Block" : "Blocks")
             GlanceTile(symbol: "desktopcomputer", tint: .teal, value: formatDuration(today.activeSeconds), label: "On Your Mac")
         }
+    }
+}
+
+/// Time used today on each blocklist with a daily limit.
+struct LimitsToday: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let limited = model.config.blocklists.filter { $0.dailyLimitMinutes != nil }
+        if !limited.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Daily Limits").font(.headline)
+                ForEach(limited) { list in
+                    LimitRow(list: list,
+                             used: model.limitUsage.used(list.id, at: Date()),
+                             timeUp: model.config.dailyLimitSession(for: list.id, at: Date()) != nil)
+                }
+            }
+            .padding(.top, 4)
+        }
+    }
+}
+
+struct LimitRow: View {
+    let list: Blocklist
+    let used: TimeInterval
+    let timeUp: Bool
+
+    private var limit: TimeInterval { TimeInterval((list.dailyLimitMinutes ?? 0) * 60) }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: list.symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 26, height: 26)
+                .background(Color.accentColor.opacity(0.14), in: Circle())
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(list.name).font(.system(size: 13, weight: .medium))
+                    Spacer()
+                    Text(timeUp ? "Time’s up until midnight" : "\(formatDuration(used)) of \(formatDuration(limit))")
+                        .font(.system(size: 12))
+                        .monospacedDigit()
+                        .foregroundStyle(timeUp ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
+                }
+                ProgressView(value: timeUp ? 1 : min(1, limit > 0 ? used / limit : 0))
+                    .tint(timeUp || limit - used <= 5 * 60 ? .orange : .accentColor)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -280,10 +316,6 @@ extension FocusSession {
         let total = custom ? days * 1440 + hours * 60 + minutes : preset
         return min(total, Int(maximumDuration / 60))
     }
-}
-
-extension Comparable {
-    func clamped(to range: ClosedRange<Self>) -> Self { min(max(self, range.lowerBound), range.upperBound) }
 }
 
 // MARK: - Components
@@ -314,17 +346,23 @@ struct BlocklistTile: View {
                     .frame(width: 36, height: 36)
                     .background(selected ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(Color.accentColor.opacity(0.14)),
                                 in: Circle())
+                    // A badge on the icon, not a trailing column, so the summary keeps its width.
+                    .overlay(alignment: .bottomTrailing) {
+                        if selected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 14))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, Color.accentColor)
+                                .background(Circle().fill(.background).padding(-1.5))
+                                .offset(x: 4, y: 4)
+                                .transition(.scale.combined(with: .opacity))
+                        }
+                    }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(list.name).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                     Text(list.summary).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                if selected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Color.accentColor)
-                        .transition(.scale.combined(with: .opacity))
-                }
             }
             .padding(12)
             .background(fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))

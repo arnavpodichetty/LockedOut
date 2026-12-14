@@ -12,7 +12,7 @@ struct StatisticsPage: View {
         GlassForm {
             if !model.config.settings.trackUsage {
                 GlassSection {
-                    Label("Usage tracking is off. Turn it on in General to see your statistics.", systemImage: "chart.bar.xaxis")
+                    Label("Usage tracking is off. Turn it on in Settings to see your statistics.", systemImage: "chart.bar.xaxis")
                         .foregroundStyle(.secondary)
                 }
             }

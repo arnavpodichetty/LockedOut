@@ -2,7 +2,22 @@
 
 A free, open-source app and website blocker for macOS. While a block is running, it closes distracting apps and blocks distracting websites.
 
-![LockedOut’s Focus page](docs/screenshot.png)
+Scroll sideways to see every page.
+
+<table>
+  <tr>
+    <th>Focus</th>
+    <th>Blocklists</th>
+    <th>Statistics</th>
+    <th>Settings</th>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/focus.png" width="640" alt="The Focus page: pick a blocklist and a length, then start a block"></td>
+    <td><img src="docs/screenshots/blocklists.png" width="640" alt="The Blocklists page: the apps, websites and keywords each list blocks, with an optional daily time limit"></td>
+    <td><img src="docs/screenshots/statistics.png" width="640" alt="The Statistics page: focus time and the most used apps and websites, kept only on your Mac"></td>
+    <td><img src="docs/screenshots/settings.png" width="640" alt="The Settings page, split into General, Blocking and About"></td>
+  </tr>
+</table>
 
 ## Features
 

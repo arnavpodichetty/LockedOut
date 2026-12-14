@@ -10,7 +10,10 @@ extension AppModel {
     func lockedUntil(blocklist id: UUID) -> Date? {
         let fromPolicy = policy.groups.filter { $0.blocklistID == id }.compactMap(\.source.until)
         let fromLocks = locks.filter { $0.policy.groups.contains { $0.blocklistID == id } }.map(\.until)
-        return (fromPolicy + fromLocks).max()
+        // A block on a break isn't in the policy, but its lists still can't be changed.
+        let now = Date()
+        let fromBreaks = config.sessions.filter { $0.isRunning(at: now) && $0.blocklistIDs.contains(id) }.map(\.end)
+        return (fromPolicy + fromLocks + fromBreaks).max()
     }
 
     /// When this block is running locked, the time it ends.
@@ -24,6 +27,8 @@ extension AppModel {
 
     func saveBlocklist(_ list: Blocklist) {
         guard lockedUntil(blocklist: list.id) == nil else { return }
+        var list = list
+        if !list.showOnHome && !config.canHideFromHome(list.id) { list.showOnHome = true }
         mutate { c in
             if let i = c.blocklists.firstIndex(where: { $0.id == list.id }) { c.blocklists[i] = list } else { c.blocklists.append(list) }
         }
@@ -40,10 +45,11 @@ extension AppModel {
     }
 
     func deleteBlocklist(_ id: UUID) {
-        guard lockedUntil(blocklist: id) == nil else { return }
+        guard lockedUntil(blocklist: id) == nil, config.canDeleteBlocklist(id) else { return }
         mutate { c in
             c.blocklists.removeAll { $0.id == id }
             for i in c.sessions.indices { c.sessions[i].blocklistIDs.removeAll { $0 == id } }
+            c.ensureOneOnHome()
         }
     }
 
@@ -63,8 +69,8 @@ extension AppModel {
     /// A locked block that's running; no other block can start until it ends.
     var lockedSession: FocusSession? { config.lockedSession(at: Date()) }
 
-    /// Whether starting a block now would replace one that's running.
-    var startReplacesBlock: Bool { !activeSessions.isEmpty }
+    /// Whether starting a block now would replace one that's running. Daily limits keep running.
+    var startReplacesBlock: Bool { activeSessions.contains { !$0.isDailyLimit } }
 
     func startBlock(blocklistIDs: [UUID], minutes: Int, enforced: Bool) {
         let now = Date()
@@ -93,6 +99,33 @@ extension AppModel {
             }
         }
     }
+
+    /// While every running block is on a break, when the first break ends (blocking resumes).
+    var breakEnds: Date? {
+        let now = Date()
+        guard !policy.isActive else { return nil }
+        return activeSessions.filter { $0.isOnBreak(at: now) }.compactMap(\.breakEnd).min()
+    }
+
+    // MARK: Daily limits
+
+    /// Minutes left today on a list with a daily limit (nil if it has none).
+    func limitRemaining(_ list: Blocklist, at now: Date = Date()) -> TimeInterval? {
+        guard let minutes = list.dailyLimitMinutes else { return nil }
+        return max(0, TimeInterval(minutes * 60) - limitUsage.used(list.id, at: now))
+    }
+
+    /// Blocks a list until midnight once its daily limit has run out.
+    func startDailyLimit(_ list: Blocklist) {
+        let now = Date()
+        guard config.dailyLimitSession(for: list.id, at: now) == nil else { return }
+        mutate { $0.startDailyLimit(for: list.id, now: now) }
+        if config.settings.showHUD {
+            blocker.hud.show(symbol: "hourglass", message: "Time’s up for \(list.name) today", duration: 3)
+        }
+    }
+
+    func saveLimitUsage() { limitUsage.save() }
 
     // MARK: Password
 
