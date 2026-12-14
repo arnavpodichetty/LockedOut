@@ -7,7 +7,7 @@ private let log = Logger(subsystem: LockedOutIdentifiers.appBundleID, category: 
 
 /// What each installed browser needs before LockedOut can check its pages.
 enum BrowserAccess {
-    enum Status: Equatable { case unknown, ready, needsPermission, denied, notRunning, unsupported }
+    enum Status: Equatable { case unknown, ready, needsPermission, denied, notRunning }
 
     static var installed: [BrowserInfo] {
         var seen = Set<String>()
@@ -19,9 +19,6 @@ enum BrowserAccess {
     }
 
     static func status(_ b: BrowserInfo) async -> Status {
-        if b.family == .unreadable {
-            return .unsupported
-        }
         guard !NSRunningApplication.runningApplications(withBundleIdentifier: b.bundleID).isEmpty else { return .notRunning }
         let code = await Task.detached { permission(b.bundleID, ask: false) }.value
         switch Int(code) {
@@ -57,7 +54,7 @@ struct BrowserExtensionSection: View {
         } header: {
             Text("Browsers")
         } footer: {
-            Text("Pages and keywords are blocked in Safari, Chrome, Arc, Brave, Edge and other Chromium browsers. Firefox-based browsers like Zen still get whole-site blocking.")
+            Text("Pages and keywords are blocked in Safari, Chrome, Arc, Brave, Edge and other Chromium browsers.")
         }
     }
 }

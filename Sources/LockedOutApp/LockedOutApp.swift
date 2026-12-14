@@ -10,6 +10,9 @@ struct LockedOutApp: App {
     init() {
         if CommandLine.arguments.contains("--unregister-services") {
             // Used by uninstall.sh: remove the daemon and login item registrations, then exit.
+            // uninstall.sh stops the app with a signal, which skips the normal quit, so give
+            // blocked apps their notifications back here too.
+            NotificationSilencer.restoreAllBlocking()
             try? DaemonService.daemon.unregister()
             try? DaemonService.setLaunchAtLogin(false)
             exit(0)
@@ -159,6 +162,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             Task {
                 await model.flushSave()
+                // Blocking stops when LockedOut quits, so give apps their notifications back.
+                await model.restoreNotifications()
                 NSApp.reply(toApplicationShouldTerminate: true)
             }
             return .terminateLater
@@ -199,7 +204,7 @@ struct MenuBarLabel: View {
 
     var body: some View {
         let active = model.policy.isActive
-        Image(systemName: active ? "lock.fill" : "lock")
+        Image(systemName: active ? "lock.fill" : "lock.open")
             .accessibilityLabel(active ? "LockedOut, blocking" : "LockedOut")
             .launchPrompts()
     }

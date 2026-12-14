@@ -86,6 +86,8 @@ public enum UnreadableBrowserPolicy: String, Codable, Sendable, CaseIterable {
 public struct AppSettings: Codable, Hashable, Sendable {
     public var unreadableBrowserPolicy: UnreadableBrowserPolicy = .quitAfterWarning
     public var showHUD = true
+    /// Turn off notifications and Dock badges for blocked apps while they're blocked.
+    public var hideBlockedNotifications = true
     public var trackUsage = true
     /// Salted hash of the optional settings password. Nil = no password.
     public var passwordHash: String?
@@ -98,6 +100,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         let d = AppSettings()
         unreadableBrowserPolicy = try c.decodeIfPresent(UnreadableBrowserPolicy.self, forKey: .unreadableBrowserPolicy) ?? d.unreadableBrowserPolicy
         showHUD = try c.decodeIfPresent(Bool.self, forKey: .showHUD) ?? d.showHUD
+        hideBlockedNotifications = try c.decodeIfPresent(Bool.self, forKey: .hideBlockedNotifications) ?? d.hideBlockedNotifications
         trackUsage = try c.decodeIfPresent(Bool.self, forKey: .trackUsage) ?? d.trackUsage
         passwordHash = try c.decodeIfPresent(String.self, forKey: .passwordHash)
         onboardingComplete = try c.decodeIfPresent(Bool.self, forKey: .onboardingComplete) ?? d.onboardingComplete

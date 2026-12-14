@@ -156,7 +156,7 @@ final class BrowserMonitor {
     private var paused = false
     private var busy = false
 
-    /// Browsers that refused Automation, or don't understand the scripts: treated as unreadable.
+    /// Browsers that refused Automation, or don't understand the scripts.
     private var refused: [String: ScriptRunner.Failure] = [:]
     private var lastAction: [String: Date] = [:]
     private var lastFallbackScan: [String: Date] = [:]
@@ -244,7 +244,7 @@ final class BrowserMonitor {
         }
     }
 
-    private func readable(_ b: BrowserInfo) -> Bool { b.family != .unreadable && refused[b.bundleID] == nil }
+    private func readable(_ b: BrowserInfo) -> Bool { refused[b.bundleID] == nil }
 
     /// A browser launched or came to the front.
     private func appeared(_ app: NSRunningApplication) {
@@ -352,8 +352,8 @@ final class BrowserMonitor {
 
     // MARK: Browsers LockedOut can't see into
 
-    /// Firefox and friends have no AppleScript, so LockedOut can't tell which pages are open.
-    /// Warn, then (by default) quit after 10 seconds. Only while websites are being blocked.
+    /// A browser that refused Automation can't be checked, so LockedOut can't tell which pages
+    /// are open. Warn, then (by default) quit after 10 seconds. Only while websites are being blocked.
     private func handleUnreadable(_ app: NSRunningApplication, _ b: BrowserInfo) {
         guard isWatching, !app.isTerminated, countdowns[app.processIdentifier] == nil else { return }
         // Whole-site blocks already work in every browser through /etc/hosts.
@@ -362,7 +362,7 @@ final class BrowserMonitor {
             : "LockedOut can’t check pages in \(b.name)"
 
         // A supported browser that didn't understand a script is LockedOut's problem, not the
-        // user's: warn only. Quitting is for browsers with no AppleScript, or a refused permission.
+        // user's: warn only. Quitting is for a refused permission.
         let policy: UnreadableBrowserPolicy = refused[b.bundleID] == .unsupported ? .warnOnly : settings.unreadableBrowserPolicy
         switch policy {
         case .warnOnly:

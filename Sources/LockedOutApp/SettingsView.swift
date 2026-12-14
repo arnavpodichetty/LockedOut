@@ -63,6 +63,20 @@ struct GeneralSettingsView: View {
             GlassSection("Blocking") {
                 Toggle("Show an alert when something is blocked", isOn: settings.showHUD)
                 LabeledContent {
+                    HStack(spacing: 10) {
+                        if model.notificationsNeedAccess {
+                            Button("Allow…") { NotificationSilencer.openFullDiskAccessSettings() }
+                        }
+                        Toggle("Hide notifications from blocked apps", isOn: settings.hideBlockedNotifications)
+                            .labelsHidden()
+                    }
+                } label: {
+                    Text("Hide notifications from blocked apps")
+                    Text(model.notificationsNeedAccess
+                         ? "Needs Full Disk Access: turn on LockedOut in Privacy & Security › Full Disk Access."
+                         : "Turns off notifications and red badges for blocked apps, and turns them back on when the block ends.")
+                }
+                LabeledContent {
                     Picker("Browsers LockedOut can’t check", selection: settings.unreadableBrowserPolicy) {
                         Text("Warn, then quit after 10 seconds").tag(UnreadableBrowserPolicy.quitAfterWarning)
                         Text("Only warn").tag(UnreadableBrowserPolicy.warnOnly)
@@ -71,7 +85,7 @@ struct GeneralSettingsView: View {
                     .fixedSize()
                 } label: {
                     Text("Browsers LockedOut can’t check")
-                    Text("While pages or keywords are blocked, for Firefox-based browsers and browsers LockedOut isn’t allowed to check.")
+                    Text("While pages or keywords are blocked, for browsers LockedOut isn’t allowed to check.")
                 }
             }
 

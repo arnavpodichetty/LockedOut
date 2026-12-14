@@ -1,4 +1,4 @@
-// Renders Resources/AppIcon.icns: a lock glyph on an indigo gradient squircle.
+// Renders Resources/AppIcon.icns: a white lock glyph on a black squircle.
 // Usage: swift scripts/make-icon.swift <output-dir>
 import AppKit
 
@@ -16,8 +16,14 @@ func render(_ px: Int) -> Data {
     let inset = s * 0.1
     let rect = NSRect(x: inset, y: inset, width: s - 2 * inset, height: s - 2 * inset)
     let path = NSBezierPath(roundedRect: rect, xRadius: rect.width * 0.225, yRadius: rect.width * 0.225)
-    NSGradient(colors: [NSColor(calibratedRed: 0.36, green: 0.42, blue: 0.98, alpha: 1),
-                        NSColor(calibratedRed: 0.20, green: 0.18, blue: 0.62, alpha: 1)])!.draw(in: path, angle: -90)
+    NSGradient(colors: [NSColor(calibratedWhite: 0.20, alpha: 1),
+                        NSColor(calibratedWhite: 0.02, alpha: 1)])!.draw(in: path, angle: -90)
+    // A faint edge so the icon doesn't disappear against a dark Dock or desktop.
+    NSColor(calibratedWhite: 1, alpha: 0.14).setStroke()
+    let edge = NSBezierPath(roundedRect: rect.insetBy(dx: s * 0.003, dy: s * 0.003),
+                            xRadius: rect.width * 0.225, yRadius: rect.width * 0.225)
+    edge.lineWidth = max(1, s * 0.006)
+    edge.stroke()
     let config = NSImage.SymbolConfiguration(pointSize: rect.width * 0.48, weight: .semibold)
         .applying(.init(paletteColors: [.white]))
     if let glyph = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)?.withSymbolConfiguration(config) {

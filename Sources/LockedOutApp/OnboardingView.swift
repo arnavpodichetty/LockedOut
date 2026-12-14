@@ -6,7 +6,7 @@ struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var step = 0
-    private let steps = 4
+    private let steps = 5
 
     var body: some View {
         VStack(spacing: 0) {
@@ -15,6 +15,7 @@ struct OnboardingView: View {
                 case 0: welcome
                 case 1: service
                 case 2: browsers
+                case 3: notifications
                 default: ready
                 }
             }
@@ -112,6 +113,22 @@ struct OnboardingView: View {
         }
     }
 
+    private var notifications: some View {
+        VStack(spacing: 18) {
+            StepIcon(symbol: "bell.slash.fill", tint: .red)
+            Text("Hide Notifications From Blocked Apps").font(.title.weight(.semibold))
+            Text("While an app is blocked, LockedOut turns off its notifications and the red badge on its icon, and turns them back on when the block ends. macOS keeps these settings in a protected place, so LockedOut needs Full Disk Access to change them.")
+                .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 460)
+            FullDiskAccessStatus()
+                .frame(maxWidth: 420)
+            Toggle("Hide notifications from blocked apps", isOn: Binding(
+                get: { model.config.settings.hideBlockedNotifications },
+                set: { on in model.updateSettings { $0.hideBlockedNotifications = on } }))
+                .toggleStyle(.checkbox)
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var ready: some View {
         VStack(spacing: 18) {
             StepIcon(symbol: "lock.fill", tint: .green)
@@ -147,8 +164,35 @@ private struct StepIcon: View {
     }
 }
 
-/// Installed browsers, with what LockedOut needs for each (Automation permission for Safari
-/// and Chromium browsers; Firefox-based ones get whole-site blocking only).
+/// Whether LockedOut has Full Disk Access, with a button to grant it. Rechecks every 2 seconds.
+struct FullDiskAccessStatus: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Group {
+            if model.notificationAccess == .ready {
+                Label("Full Disk Access is on.", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button("Open Full Disk Access…") { NotificationSilencer.openFullDiskAccessSettings() }
+                    Text("Turn on LockedOut in the list. If it isn’t there, click +, then choose LockedOut in Applications. macOS may ask you to quit and reopen LockedOut.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                model.refreshNotificationAccess()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+}
+
+/// Installed browsers, with what LockedOut needs for each (Automation permission).
 struct BrowserSetupList: View {
     @Environment(AppModel.self) private var model
     var boxed = true
@@ -199,9 +243,6 @@ struct BrowserSetupList: View {
             Button("Allow…") { Task { statuses[b.bundleID] = await BrowserAccess.requestPermission(b) } }.controlSize(.small)
         case .notRunning:
             Text("Open it to allow").font(.callout).foregroundStyle(.secondary)
-        case .unsupported:
-            Text("Whole sites only").font(.callout).foregroundStyle(.secondary)
-                .help("Firefox-based browsers can’t be checked for pages and keywords; whole-site blocks still work.")
         case .unknown:
             ProgressView().controlSize(.small)
         }

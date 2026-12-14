@@ -58,7 +58,15 @@ struct HomePage: View {
                 .foregroundStyle(model.policy.isActive ? Color.white : Color.primary)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 64, height: 64)
-                .glassPanel(cornerRadius: 32, tint: model.policy.isActive ? .indigo : nil)
+                .background {
+                    // Black while blocking, like the app icon; plain glass otherwise.
+                    if model.policy.isActive {
+                        Circle()
+                            .fill(LinearGradient(colors: [Color(white: 0.20), Color(white: 0.02)], startPoint: .top, endPoint: .bottom))
+                            .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: 1))
+                    }
+                }
+                .modifier(GlassWhenIdle(active: model.policy.isActive))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(headline)
@@ -335,5 +343,13 @@ struct GlanceTile: View {
         .padding(14)
         .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The header circle's glass, only while nothing is blocked (it's solid black during a block).
+private struct GlassWhenIdle: ViewModifier {
+    let active: Bool
+    func body(content: Content) -> some View {
+        if active { content } else { content.glassPanel(cornerRadius: 32) }
     }
 }

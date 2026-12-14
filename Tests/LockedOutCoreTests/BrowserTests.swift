@@ -5,7 +5,7 @@ final class BrowserTests: XCTestCase {
     func testCatalogLookup() {
         XCTAssertEqual(BrowserCatalog.info(bundleID: "com.google.chrome")?.family, .chromium)
         XCTAssertEqual(BrowserCatalog.info(bundleID: "com.apple.Safari")?.family, .safari)
-        XCTAssertEqual(BrowserCatalog.info(bundleID: "app.zen-browser.zen")?.family, .unreadable)
+        XCTAssertNil(BrowserCatalog.info(bundleID: "app.zen-browser.zen"))
         XCTAssertNil(BrowserCatalog.info(bundleID: "com.apple.MobileSMS"))
         XCTAssertNil(BrowserCatalog.info(bundleID: nil))
     }
@@ -16,13 +16,6 @@ final class BrowserTests: XCTestCase {
         XCTAssertEqual(BrowserScripts.literal("\u{7}z"), #""z""#)
     }
 
-    func testUnreadableHasNoScripts() {
-        let zen = BrowserCatalog.info(bundleID: "app.zen-browser.zen")!
-        XCTAssertNil(BrowserScripts.frontTab(zen))
-        XCTAssertNil(BrowserScripts.allTabs(zen))
-        XCTAssertNil(BrowserScripts.redirect(zen, target: .front, expectedURL: "a", destination: "b"))
-    }
-
     /// Compiles every script against each installed browser's real AppleScript dictionary.
     /// osacompile reads the dictionary from the app bundle; it sends no events.
     func testScriptsCompileForInstalledBrowsers() throws {
@@ -30,7 +23,7 @@ final class BrowserTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         var compiled = 0
-        for b in BrowserCatalog.all where b.family != .unreadable {
+        for b in BrowserCatalog.all {
             guard NSWorkspaceLite.isInstalled(b.bundleID) else { continue }
             let scripts = [
                 BrowserScripts.frontTab(b)!, BrowserScripts.allTabs(b)!,

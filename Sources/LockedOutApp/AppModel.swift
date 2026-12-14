@@ -16,9 +16,13 @@ final class AppModel {
     private(set) var loaded = false
     var lastError: String?
     private(set) var browserProblem: String?
+    /// Whether LockedOut can change other apps' notification settings (needs Full Disk Access).
+    private(set) var notificationAccess: NotificationSilencer.Status = .unknown
 
     @ObservationIgnored let store = ConfigStore()
     @ObservationIgnored let blocker = AppBlocker()
+    @ObservationIgnored let silencer = NotificationSilencer()
+    @ObservationIgnored private var silenceTask: Task<Void, Never>?
     @ObservationIgnored private(set) lazy var browsers: BrowserMonitor = {
         let m = BrowserMonitor(hud: blocker.hud)
         m.onProblem = { [weak self] in self?.browserProblem = $0 }
@@ -55,12 +59,22 @@ final class AppModel {
             if let raw = UserDefaults.standard.string(forKey: "LockedOutStartPage"), let page = SettingsPage(rawValue: raw) {
                 mainPage = page
             }
-            // Developer aid: LOCKEDOUT_SHOW=onboarding,permissions opens those windows at launch.
+            // Developer aid: LOCKEDOUT_SHOW=onboarding,permissions,hud opens those windows at launch
+            // (hud: shows the blocked-app HUD 20 times, which used to crash the app).
             let show = ProcessInfo.processInfo.environment["LOCKEDOUT_SHOW"] ?? ""
             if show.contains("onboarding") { showOnboarding = true }
             if show.contains("permissions") { showPermissions = true }
+            if show.contains("hud") {
+                Task {
+                    for i in 0..<20 {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        blocker.hud.show(symbol: "hand.raised.fill", message: "Test \(i + 1) of 20")
+                    }
+                }
+            }
             #endif
             await refreshDaemon()
+            refreshNotificationAccess()
             if !config.settings.onboardingComplete {
                 showOnboarding = true
             } else if await needsPermissions() {
@@ -94,18 +108,51 @@ final class AppModel {
         browsers.onBlocked = { [weak self] in self?.countBlock() }
     }
 
+    /// Hiding notifications is on, but LockedOut doesn't have Full Disk Access yet.
+    var notificationsNeedAccess: Bool {
+        config.settings.hideBlockedNotifications && notificationAccess == .needsAccess
+    }
+
+    /// Rechecks Full Disk Access (the user may have just turned it on), then applies the setting.
+    func refreshNotificationAccess() {
+        let status: NotificationSilencer.Status = NotificationSilencer.hasAccess ? .ready : .needsAccess
+        let gained = notificationAccess != .ready && status == .ready
+        if notificationAccess != status { notificationAccess = status }
+        if gained && loaded { updateNotifications() }
+    }
+
     // MARK: Policy
+
+    /// Hides notifications and badges from blocked apps; restores them once they're not blocked.
+    /// Updates run one after another, in order.
+    func updateNotifications() {
+        let policy = self.policy, enabled = config.settings.hideBlockedNotifications
+        let previous = silenceTask
+        silenceTask = Task { [silencer] in
+            await previous?.value
+            let status = await silencer.update(policy: policy, enabled: enabled)
+            if self.notificationAccess != status { self.notificationAccess = status }
+        }
+    }
+
+    /// Gives every app its notifications back (LockedOut is quitting), after any pending update.
+    func restoreNotifications() async {
+        await silenceTask?.value
+        await silencer.update(policy: ActivePolicy(), enabled: false)
+    }
 
     /// Recomputes what's blocked now and schedules exactly one wake-up for the next change.
     func reevaluate() {
         let now = Date()
         let newPolicy = PolicyEngine.evaluate(config: config, locks: locks, at: now)
         if newPolicy != policy { policy = newPolicy }
+        DockIcon.update(blocking: newPolicy.isActive)
         blocker.showHUD = config.settings.showHUD
         blocker.update(policy: newPolicy)
         if loaded {
             browsers.update(policy: newPolicy, settings: config.settings, hostsActive: daemonRunning)
             submitLocks(for: newPolicy)
+            updateNotifications()
         }
 
         transitionTask?.cancel()
@@ -237,6 +284,7 @@ final class AppModel {
 
     func needsPermissions() async -> Bool {
         if daemonNeedsSetup { return true }
+        if notificationsNeedAccess { return true }
         return await !browsersNeedingPermission().isEmpty
     }
 

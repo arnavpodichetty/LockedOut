@@ -2,15 +2,16 @@ import SwiftUI
 import LockedOutCore
 
 /// Opens on launch when something LockedOut needs isn't allowed yet: the background service
-/// (Login Items) and Automation access to open browsers. Asks for each right away, and closes
-/// itself once everything is allowed.
+/// (Login Items), Automation access to open browsers, and Full Disk Access for hiding
+/// notifications. Asks for each right away, and closes itself once everything is allowed.
 struct PermissionsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var browsersPending = true
 
     private var serviceReady: Bool { model.daemonStatus.isOn }
-    private var allSet: Bool { serviceReady && !browsersPending }
+    private var notificationsReady: Bool { !model.notificationsNeedAccess }
+    private var allSet: Bool { serviceReady && !browsersPending && notificationsReady }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,6 +55,16 @@ struct PermissionsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     BrowserSetupList(askOnAppear: true)
                 }
+
+                if model.config.settings.hideBlockedNotifications {
+                    PermissionSection(symbol: "bell.slash.fill", tint: .red, title: "Full Disk Access",
+                                      done: notificationsReady) {
+                        Text("Lets LockedOut turn off notifications and red badges from blocked apps while they’re blocked.")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if !notificationsReady { FullDiskAccessStatus() }
+                    }
+                }
             }
             .padding(.horizontal, 32)
 
@@ -72,7 +83,7 @@ struct PermissionsView: View {
             .controlSize(.large)
             .padding(20)
         }
-        .frame(width: 560, height: 640)
+        .frame(width: 560, height: 740)
         .windowFixedSize()
         .task {
             // Turning the service on registers it, which makes macOS show its own

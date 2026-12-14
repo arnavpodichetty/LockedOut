@@ -26,7 +26,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
 
     var tint: Color {
         switch self {
-        case .home: .indigo
+        case .home: .black   // matches the app icon
         case .general: .gray
         case .blocklists: .red
         case .statistics: .green
@@ -81,6 +81,12 @@ struct SidebarIcon: View {
             .foregroundStyle(.white)
             .frame(width: 20, height: 20)
             .background(tint.gradient, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            // A faint edge keeps the black tile visible on a dark sidebar.
+            .overlay {
+                if tint == .black {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
+                }
+            }
             .accessibilityHidden(true)
     }
 }

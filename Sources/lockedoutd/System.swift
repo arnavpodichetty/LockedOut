@@ -4,7 +4,7 @@ import SystemConfiguration
 import os
 
 let log = Logger(subsystem: LockedOutIdentifiers.daemonLabel, category: "daemon")
-let daemonVersion = "1.0"
+let daemonVersion = "1.1"
 
 /// The user logged in at the console (the one whose config the daemon enforces).
 struct ConsoleUser: Equatable {

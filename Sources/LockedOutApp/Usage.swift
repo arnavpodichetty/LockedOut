@@ -62,7 +62,7 @@ final class UsageTracker {
 
         let identity = model.blocker.identity(of: front)
         var url: String?
-        if let b = BrowserCatalog.info(bundleID: front.bundleIdentifier), b.family != .unreadable {
+        if let b = BrowserCatalog.info(bundleID: front.bundleIdentifier) {
             url = await model.browsers.frontPage(b)
         }
         record(identity: identity, url: url, seconds: elapsed, now: now)

@@ -6,8 +6,6 @@ public enum BrowserFamily: String, Sendable, Codable {
     case safari
     /// Chrome's AppleScript dictionary (`active tab`, `title`), shared by Chromium browsers.
     case chromium
-    /// No usable AppleScript (Firefox and its forks): LockedOut can't see what's open.
-    case unreadable
 }
 
 public struct BrowserInfo: Hashable, Sendable {
@@ -34,16 +32,8 @@ public enum BrowserCatalog {
             ("company.thebrowser.Browser", "Arc"), ("company.thebrowser.dia", "Dia"),
             ("com.operasoftware.Opera", "Opera"), ("com.operasoftware.OperaGX", "Opera GX"),
         ]
-        let unreadable: [(String, String)] = [
-            ("org.mozilla.firefox", "Firefox"), ("org.mozilla.firefoxdeveloperedition", "Firefox Developer Edition"),
-            ("org.mozilla.nightly", "Firefox Nightly"), ("app.zen-browser.zen", "Zen"),
-            ("org.torproject.torbrowser", "Tor Browser"), ("net.mullvad.mullvadbrowser", "Mullvad Browser"),
-            ("io.gitlab.librewolf-community", "LibreWolf"), ("net.waterfox.waterfox", "Waterfox"),
-            ("one.ablaze.floorp", "Floorp"), ("com.duckduckgo.macos.browser", "DuckDuckGo"),
-        ]
         return safari.map { BrowserInfo(bundleID: $0.0, name: $0.1, family: .safari) }
             + chromium.map { BrowserInfo(bundleID: $0.0, name: $0.1, family: .chromium) }
-            + unreadable.map { BrowserInfo(bundleID: $0.0, name: $0.1, family: .unreadable) }
     }()
 
     private static let byID: [String: BrowserInfo] = Dictionary(all.map { ($0.bundleID.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
@@ -100,7 +90,6 @@ public enum BrowserScripts {
                     if (count of windows) is 0 then return {}
                     tell active tab of front window to return {URL, title}
             """)
-        case .unreadable: nil
         }
     }
 
@@ -144,7 +133,6 @@ public enum BrowserScripts {
                     end repeat
                     return {u, t}
             """)
-        case .unreadable: nil
         }
     }
 
@@ -163,7 +151,6 @@ public enum BrowserScripts {
         case (.chromium, .front): tabRef = "active tab of front window"
         case (.safari, .tab(let w, let t)): tabRef = "tab \(t) of (item \(w) of (every window whose visible is true))"
         case (.chromium, .tab(let w, let t)): tabRef = "tab \(t) of window \(w)"
-        case (.unreadable, _): return nil
         }
         return wrap(b.bundleID, timeout: 3, """
                 set theTab to \(tabRef)
@@ -179,8 +166,7 @@ public enum BrowserScripts {
 public enum WebEnforcement {
     /// True if some active website rule can only be enforced by reading the page in the browser,
     /// not by LockedOut's /etc/hosts section: paths, wildcards, queries, regexes, keywords
-    /// and sites with exceptions. Browsers LockedOut can't read only need to be
-    /// closed when this is true.
+    /// and sites with exceptions.
     public static func needsPageInspection(_ policy: ActivePolicy) -> Bool {
         let covered = HostsFile.domains(for: policy)
         for g in policy.groups {
