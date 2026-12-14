@@ -4,7 +4,8 @@ import SystemConfiguration
 import os
 
 let log = Logger(subsystem: LockedOutIdentifiers.daemonLabel, category: "daemon")
-let daemonVersion = "1.1"
+/// The version of the LockedOut.app this daemon came in (it runs from Contents/MacOS).
+let daemonVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
 
 /// The user logged in at the console (the one whose config the daemon enforces).
 struct ConsoleUser: Equatable {

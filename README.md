@@ -13,6 +13,7 @@ A free, open-source app and website blocker for macOS. While a block is running,
 - **Blocks of up to two weeks**, started in one click.
 - **Locked blocks** that can't be ended early, and an optional password for ending or restarting any other block. Blocklists can't be edited while a block that uses them is running.
 - **Statistics** that stay on your Mac.
+- **Automatic updates.** LockedOut checks for new versions once a day and asks before installing one. Updates wait until any locked block ends.
 
 ## Requirements
 

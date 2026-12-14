@@ -51,6 +51,9 @@ struct MenuView: View {
                     openWindow(id: "main")
                 }
                 .keyboardShortcut(",", modifiers: .command)
+                MenuRow(title: "Check for Updates…", disabled: !Updater.shared.canCheckForUpdates) {
+                    Updater.shared.checkForUpdates()
+                }
                 MenuRow(title: "Quit LockedOut", shortcut: "⌘Q", disabled: model.policy.isEnforced) {
                     Task { await model.flushSave(); NSApp.terminate(nil) }
                 }

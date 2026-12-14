@@ -44,6 +44,7 @@ struct LockedOutApp: App {
         _model = State(initialValue: model)
         AppDelegate.model = model
         model.start()
+        Updater.start()
     }
 
     var body: some Scene {
@@ -90,6 +91,9 @@ struct LockedOutApp: App {
                     .environment(model)
                     .keyboardShortcut(",", modifiers: .command)
             }
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesButton()
+            }
             CommandGroup(replacing: .newItem) {}
             CommandGroup(before: .windowList) {
                 OpenPageButton(title: "LockedOut", page: .home)
@@ -113,6 +117,15 @@ private struct OpenPageButton: View {
             model.mainPage = page
             openWindow(id: "main")
         }
+    }
+}
+
+struct CheckForUpdatesButton: View {
+    private let updater = Updater.shared
+
+    var body: some View {
+        Button("Check for Updates…") { updater.checkForUpdates() }
+            .disabled(!updater.canCheckForUpdates)
     }
 }
 

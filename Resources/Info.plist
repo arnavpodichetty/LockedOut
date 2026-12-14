@@ -19,24 +19,34 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.1</string>
+	<string>1.2</string>
 	<key>CFBundleVersion</key>
-	<string>3</string>
+	<string>4</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
-	<key>NSHumanReadableCopyright</key>
-	<string>Free and open source.</string>
-	<key>NSAppleEventsUsageDescription</key>
-	<string>LockedOut reads the address of the current tab in your browsers so it can block the websites and pages on your blocklists. It never reads page contents and nothing leaves your Mac.</string>
 	<key>NSAccessibilityUsageDescription</key>
 	<string>LockedOut reads window titles so it can block apps and System Settings panes by title.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>LockedOut reads the address of the current tab in your browsers so it can block the websites and pages on your blocklists. It never reads page contents and nothing leaves your Mac.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Free and open source.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<key>NSSupportsSuddenTermination</key>
 	<false/>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://raw.githubusercontent.com/arnavpodichetty/LockedOut/main/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>sBYS3BReghkgLH+CKuQXEgHpEGKjFEkY0uYGdAPxMmQ=</string>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
 </dict>
 </plist>

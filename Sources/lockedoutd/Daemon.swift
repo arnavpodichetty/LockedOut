@@ -30,6 +30,8 @@ final class Daemon: @unchecked Sendable {
     private var lastGUILaunch: TimeInterval = -.infinity
     private var uninstallPreparedAt: TimeInterval?
     private var lastError: String?
+    /// This binary's file when the daemon started; see `exitIfReplaced()`.
+    private let startedExecutable = Daemon.executableID()
 
     // MARK: Lifecycle
 
@@ -47,17 +49,20 @@ final class Daemon: @unchecked Sendable {
     /// SIGTERM from launchd (shutdown, logout, unregister, uninstall). Fail open: remove our
     /// /etc/hosts section. Locks stay on disk and resume if the daemon starts again.
     func shutdown() {
-        queue.sync {
-            do { try hosts.reconcile([], journal: &journal) } catch { log.error("hosts cleanup failed: \(String(describing: error), privacy: .public)") }
-            clearLeftoverAppLock()
-            if uninstallPreparedAt != nil {
-                try? FileManager.default.removeItem(atPath: LockedOutPaths.systemDirectory)
-            } else {
-                saveJournal()
-                publishState(policy: ActivePolicy(), now: Date(), force: true)
-            }
-            log.info("lockedoutd stopped")
+        queue.sync { stopEnforcing() }
+    }
+
+    /// Runs on `queue`.
+    private func stopEnforcing() {
+        do { try hosts.reconcile([], journal: &journal) } catch { log.error("hosts cleanup failed: \(String(describing: error), privacy: .public)") }
+        clearLeftoverAppLock()
+        if uninstallPreparedAt != nil {
+            try? FileManager.default.removeItem(atPath: LockedOutPaths.systemDirectory)
+        } else {
+            saveJournal()
+            publishState(policy: ActivePolicy(), now: Date(), force: true)
         }
+        log.info("lockedoutd stopped")
     }
 
     // MARK: Main loop
@@ -78,6 +83,7 @@ final class Daemon: @unchecked Sendable {
     }
 
     private func tick() {
+        exitIfReplaced()
         let now = Date()
         let mono = monotonicSeconds()
         checkClock(now: now, mono: mono)
@@ -300,6 +306,24 @@ final class Daemon: @unchecked Sendable {
     private func ownAppPath() -> String? {
         guard let exe = Bundle.main.executablePath else { return nil }
         return AppBundlePath.outermostApp(forExecutable: exe)
+    }
+
+    // MARK: Updates
+
+    private static func executableID() -> (dev: dev_t, ino: ino_t)? {
+        var st = stat()
+        guard let exe = Bundle.main.executablePath, stat(exe, &st) == 0 else { return nil }
+        return (st.st_dev, st.st_ino)
+    }
+
+    /// An update (Sparkle) swaps in a new LockedOut.app while this process keeps running the old
+    /// binary. Exit when the file at our path is a different one; launchd (KeepAlive) starts the
+    /// new daemon within seconds, and it reloads the locks from disk.
+    private func exitIfReplaced() {
+        guard let old = startedExecutable, let now = Self.executableID(), now != old else { return }
+        log.notice("lockedoutd was updated on disk; restarting to run the new version")
+        stopEnforcing()
+        exit(0)
     }
 
     // MARK: Persistence

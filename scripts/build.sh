@@ -1,6 +1,8 @@
 #!/bin/bash
 # Builds build/LockedOut.app: a proper bundle with Info.plist, icon, the root daemon and its
-# launchd plist, signed ad hoc. Usage: scripts/build.sh [debug|release]
+# launchd plist and Sparkle.framework. Signed with the "LockedOut Self-Signed" certificate if
+# it's in the keychain (so macOS keeps permissions across updates), else ad hoc.
+# Usage: scripts/build.sh [debug|release]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -17,12 +19,13 @@ BIN="$(swift build -c "$CONFIG" --show-bin-path)"
 
 APP="build/LockedOut.app"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Library/LaunchDaemons"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Library/LaunchDaemons" "$APP/Contents/Frameworks"
 cp "$BIN/LockedOut" "$APP/Contents/MacOS/LockedOut"
 cp "$BIN/lockedoutd" "$APP/Contents/MacOS/lockedoutd"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp Resources/com.lockedout.daemon.plist "$APP/Contents/Library/LaunchDaemons/"
+ditto "$BIN/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 [[ -d Resources/Web ]] && cp -R Resources/Web "$APP/Contents/Resources/"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
@@ -33,8 +36,25 @@ MIN_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Resour
 vtool -set-build-version macos "$MIN_VERSION" "$SDK_VERSION" -replace \
     -output "$APP/Contents/MacOS/LockedOut" "$APP/Contents/MacOS/LockedOut"
 
-echo "› Signing (ad hoc)…"
-SIGN=(--sign -)
+# Every release must be signed with the same certificate: macOS ties Full Disk Access and the
+# background service's approval to it. Ad hoc means a new identity (and new permissions) per build.
+IDENTITY="${LOCKEDOUT_SIGN_IDENTITY:-LockedOut Self-Signed}"
+if security find-identity -p codesigning | grep -qF "\"$IDENTITY\""; then
+    echo "› Signing with “${IDENTITY}”…"
+    SIGN=(--sign "$IDENTITY" --timestamp=none)
+else
+    echo "› Signing (ad hoc; “${IDENTITY}” isn't in the keychain)…"
+    SIGN=(--sign -)
+fi
+
+# Sparkle's helpers first, inside out (see Sparkle's "Code Signing" docs for non-sandboxed apps).
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
+codesign --force "${SIGN[@]}" --options runtime "$SPARKLE/XPCServices/Installer.xpc"
+codesign --force "${SIGN[@]}" --options runtime --preserve-metadata=entitlements "$SPARKLE/XPCServices/Downloader.xpc"
+codesign --force "${SIGN[@]}" --options runtime "$SPARKLE/Autoupdate"
+codesign --force "${SIGN[@]}" --options runtime "$SPARKLE/Updater.app"
+codesign --force "${SIGN[@]}" --options runtime "$APP/Contents/Frameworks/Sparkle.framework"
+
 codesign --force "${SIGN[@]}" --options runtime --identifier com.lockedout.daemon "$APP/Contents/MacOS/lockedoutd"
 codesign --force "${SIGN[@]}" --options runtime --entitlements Resources/LockedOut.entitlements "$APP"
 codesign --verify --strict --verbose=1 "$APP"

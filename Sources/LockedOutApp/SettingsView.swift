@@ -79,6 +79,8 @@ struct GeneralSettingsView: View {
 
             BrowserExtensionSection()
 
+            UpdatesSection()
+
             GlassSection("Privacy") {
                 Toggle(isOn: settings.trackUsage) {
                     Text("Keep usage statistics")
@@ -137,6 +139,28 @@ struct GeneralSettingsView: View {
             Label("Off", systemImage: "circle").foregroundStyle(.secondary)
         case .unavailable(let why):
             Label("Unavailable", systemImage: "xmark.circle.fill").foregroundStyle(.red).help(why)
+        }
+    }
+}
+
+private struct UpdatesSection: View {
+    @Bindable private var updater = Updater.shared
+
+    var body: some View {
+        GlassSection("Updates") {
+            LabeledContent {
+                Button("Check Now") { updater.checkForUpdates() }
+                    .disabled(!updater.canCheckForUpdates)
+            } label: {
+                Text("Version \(Updater.currentVersion)")
+                if updater.waitingForBlockToEnd {
+                    Text("An update is ready and installs when the locked block ends.")
+                }
+            }
+            Toggle(isOn: $updater.automaticallyChecks) {
+                Text("Check for updates automatically")
+                Text("Checks once a day and asks before installing.")
+            }
         }
     }
 }
