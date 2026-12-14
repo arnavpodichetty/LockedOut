@@ -2,8 +2,6 @@
 
 A free, open-source app and website blocker for macOS. While a block is running, it closes distracting apps and blocks distracting websites.
 
-Scroll sideways to see every page.
-
 <table>
   <tr>
     <th>Focus</th>
