@@ -5,11 +5,11 @@
         <language>en</language>
         <item>
             <title>Version 1.2</title>
-            <pubDate>Sun, 13 Dec 2026 19:45:14 -0800</pubDate>
+            <pubDate>Sun, 13 Dec 2026 19:57:15 -0800</pubDate>
             <sparkle:version>4</sparkle:version>
             <sparkle:shortVersionString>1.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/arnavpodichetty/LockedOut/releases/download/v1.2/LockedOut-1.2.dmg" sparkle:edSignature="twrmHu7sBX5+e5FDgNBYN9WS6wOxRuErUbtOIEOOZGBca7ZbF3HQitjj7Wgudr/XwAPhMarZ57IFFJboEH3/DQ==" length="2980975" type="application/octet-stream"/>
+            <enclosure url="https://github.com/arnavpodichetty/LockedOut/releases/download/v1.2/LockedOut-1.2.dmg" sparkle:edSignature="KTyP/onJ7e7Ps2k+T+XxSq35NBBxcmeRPdi+s5haK7RXgGzTKvksl/mNj7YHNDypKHhp7GOgUwWaqnaL93v9Bg==" length="2981078" type="application/octet-stream"/>
         </item>
     </channel>
 </rss>
