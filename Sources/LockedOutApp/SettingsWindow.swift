@@ -36,29 +36,33 @@ struct MainWindow: View {
         // (The system's shading depends on which part of the page scrolls, which looked patchy.)
         VStack(spacing: 0) {
             Divider()
-            detail
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-        }
-            .navigationTitle(page == .home ? "LockedOut" : page.title)
-            .toolbar(removing: .title)
-            .modifier(PlainTitleBar())
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    PageTabs(selection: Binding(get: { page }, set: { model.mainPage = $0 }))
-                }
+            // Isolate each page’s ideal size from the window’s resize limits.
+            GeometryReader { bounds in
+                detail(width: bounds.size.width)
+                    .frame(width: bounds.size.width, height: bounds.size.height)
+                    .clipped()
             }
-            .windowMinSize(width: 760, height: 600)
-            .launchPrompts()
+        }
+        .frame(minWidth: 640, minHeight: 400)
+        .navigationTitle(page == .home ? "LockedOut" : page.title)
+        .toolbar(removing: .title)
+        .modifier(PlainTitleBar())
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                PageTabs(selection: Binding(get: { page }, set: { model.mainPage = $0 }))
+            }
+        }
+        .background(TitleBarSeparator())
+        .launchPrompts()
     }
 
     private var page: SettingsPage { model.mainPage ?? .home }
 
-    @ViewBuilder private var detail: some View {
+    @ViewBuilder private func detail(width: CGFloat) -> some View {
         switch page {
         case .home: HomePage()
         case .general: GeneralSettingsView()
-        case .blocklists: BlocklistsPage()
+        case .blocklists: BlocklistsPage(width: width)
         case .statistics: StatisticsPage()
         }
     }
@@ -67,6 +71,7 @@ struct MainWindow: View {
 /// Icon-and-title tabs with a sliding highlight. On macOS 26 the toolbar puts them in a glass
 /// capsule; older versions get a material one.
 struct PageTabs: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var selection: SettingsPage
     @Namespace private var highlight
 
@@ -75,22 +80,17 @@ struct PageTabs: View {
             ForEach(SettingsPage.allCases) { p in
                 let selected = p == selection
                 Button {
-                    withAnimation(.snappy(duration: 0.25)) { selection = p }
+                    selection = p
                 } label: {
                     Label(p.title, systemImage: p.symbol)
                         .labelStyle(.titleAndIcon)   // toolbars show icons only by default
                         .lineLimit(1)
                         .fixedSize()                 // never truncate a title
-                        .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(selected ? Color.white : Color.primary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
-                        .background {
-                            if selected {
-                                Capsule().fill(Color.accentColor.gradient)
-                                    .matchedGeometryEffect(id: "selection", in: highlight)
-                            }
-                        }
+                        .matchedGeometryEffect(id: p, in: highlight)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -98,9 +98,28 @@ struct PageTabs: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .background {
+            Capsule()
+                .fill(Color.accentColor.gradient)
+                .matchedGeometryEffect(id: selection, in: highlight, isSource: false)
+                .allowsHitTesting(false)
+        }
         .padding(3)
         .modifier(TabBarBackground())
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: selection)
     }
+}
+
+// The main window draws its own full-width separator on every tab.
+private struct TitleBarSeparator: NSViewRepresentable {
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.titlebarSeparatorStyle = .none
+        }
+    }
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {}
 }
 
 private struct PlainTitleBar: ViewModifier {

@@ -13,8 +13,8 @@ struct MenuView: View {
     @State private var customHours = 0
     @State private var customMinutes = 0
     @State private var enforce = false
-    @State private var confirmEnforce = false
-    @State private var askPassword = false
+    @State private var controlsHeight: CGFloat?
+    @State private var sessionPrompt: SessionPrompt?
 
     private let durations = [30, 45, 60, 120]
 
@@ -23,20 +23,16 @@ struct MenuView: View {
             titleRow
                 .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
 
-            if hasActive {
-                VStack(spacing: 6) { ActiveBlocks() }
-                    .padding(.horizontal, 10).padding(.bottom, 10)
+            // Keep the app commands reachable with many lists, blocks or permission notices.
+            let available = max(280, (NSScreen.main?.visibleFrame.height ?? 800) - 200)
+            ScrollView {
+                blockControls
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: {
+                        controlsHeight = $0
+                    }
             }
-
-            MenuSeparator()
-            startSection
-                .padding(.horizontal, 10).padding(.vertical, 8)
-
-            if hasCallouts {
-                MenuSeparator()
-                VStack(spacing: 6) { StatusCallouts() }
-                    .padding(.horizontal, 10).padding(.vertical, 8)
-            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(controlsHeight ?? available, available))
 
             MenuSeparator()
             VStack(spacing: 0) {
@@ -64,23 +60,27 @@ struct MenuView: View {
         }
         .frame(width: 300)
         .task { await model.refreshDaemon() }
-        .alert("Start a Lockdown?", isPresented: $confirmEnforce) {
-            Button("Cancel", role: .cancel) {}
-            Button("Start Lockdown") { start(enforced: true) }
-        } message: {
-            Text("No ending early, no breaks, no quitting or uninstalling LockedOut until it’s over.")
-        }
-        .passwordPrompt("Enter Password to Restart Block", confirm: "Restart", isPresented: $askPassword) {
-            if enforce {
-                // Let the password alert close before the next one opens.
-                Task { try? await Task.sleep(for: .milliseconds(300)); confirmEnforce = true }
-            } else {
-                start(enforced: false)
+        .sessionPrompt($sessionPrompt)
+    }
+
+    private var blockControls: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if hasActive {
+                VStack(spacing: 6) { ActiveBlocks(prompt: $sessionPrompt) }
+                    .padding(.horizontal, 10).padding(.bottom, 10)
+            }
+
+            MenuSeparator()
+            startSection
+                .padding(.horizontal, 10).padding(.vertical, 8)
+
+            if hasCallouts {
+                MenuSeparator()
+                VStack(spacing: 6) { StatusCallouts() }
+                    .padding(.horizontal, 10).padding(.vertical, 8)
             }
         }
     }
-
-    // MARK: Title
 
     private var titleRow: some View {
         HStack(alignment: .firstTextBaseline) {
@@ -152,11 +152,11 @@ struct MenuView: View {
             if let locked = model.lockedSession {
                 Text("Lockdown until \(locked.end.formatted(date: .omitted, time: .shortened)).")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 4)
             } else if model.startReplacesBlock {
                 Text("Replaces the block that’s running.")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 4)
             }
         }
     }
@@ -171,21 +171,14 @@ struct MenuView: View {
         m >= 1440 ? "\(m / 1440)d" : m >= 60 ? "\(m / 60)h" : "\(m)m"
     }
 
-    /// Restarting replaces the running block, which ends it early, so it needs the password.
     private func begin() {
-        if model.hasPassword && model.startReplacesBlock {
-            askPassword = true
-        } else if enforce {
-            confirmEnforce = true
-        } else {
-            start(enforced: false)
-        }
-    }
-
-    private func start(enforced: Bool) {
         guard let id = chosenList, blockMinutes > 0 else { return }
-        model.startBlock(blocklistIDs: [id], minutes: blockMinutes, enforced: enforced)
-        enforce = false
+        let duration = blockMinutes, lockdown = enforce
+        SessionPrompt.request(.start(lockdown: lockdown), model: model, prompt: $sessionPrompt) { reason in
+            let started = model.startBlock(blocklistIDs: [id], minutes: duration, enforced: lockdown, reason: reason)
+            if started { enforce = false }
+            return started
+        }
     }
 }
 
@@ -205,7 +198,7 @@ struct ActiveBlocks: View {
     @Environment(AppModel.self) private var model
     /// Glass panels for the main window instead of menu cards.
     var large = false
-    @State private var endingSession: FocusSession?
+    @Binding var prompt: SessionPrompt?
 
     var body: some View {
         Group {
@@ -220,10 +213,6 @@ struct ActiveBlocks: View {
                            start: lock.createdAt, end: lock.until, large: large, trailing: .locked)
             }
         }
-        .passwordPrompt("Enter Password to End Block", confirm: "End Block",
-                        isPresented: Binding(get: { endingSession != nil }, set: { if !$0 { endingSession = nil } })) {
-            if let s = endingSession { model.endSession(s.id) }
-        }
     }
 
     private func trailing(for session: FocusSession, locked: Bool) -> ActiveCard.Trailing {
@@ -232,9 +221,15 @@ struct ActiveBlocks: View {
         if session.isOnBreak(at: Date()), let until = session.breakEnd {
             return .onBreak(until: until) { model.endBreak(session.id) }
         }
-        return .controls(nextBreak: model.config.nextBreakAllowed(at: Date()),
-                         takeBreak: { model.startBreak(session.id, minutes: $0) },
-                         end: { if model.hasPassword { endingSession = session } else { model.endSession(session.id) } })
+        return .controls(nextBreak: model.config.nextBreakAllowed(at: Date()), takeBreak: { minutes in
+            SessionPrompt.request(.takeBreak(minutes), model: model, prompt: $prompt) { reason in
+                model.mutate { $0.startBreak(session.id, minutes: minutes, now: Date(), reason: reason) }
+            }
+        }, end: {
+            SessionPrompt.request(.end, model: model, prompt: $prompt) { reason in
+                model.mutate { $0.endSession(session.id, now: Date(), reason: reason) }
+            }
+        })
     }
 }
 
@@ -276,7 +271,7 @@ struct SectionHeader: View {
         Text(text)
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 6).padding(.bottom, 2)
+            .padding(.horizontal, 4).padding(.bottom, 2)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -418,6 +413,7 @@ struct ActiveCard: View {
 
 /// A selectable blocklist, like a network in the Wi-Fi menu.
 struct BlocklistRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let list: Blocklist
     let selected: Bool
     let select: () -> Void
@@ -432,26 +428,31 @@ struct BlocklistRow: View {
                     .frame(width: 24, height: 24)
                     .background(selected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), in: Circle())
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(list.name).font(.system(size: 13))
+                    Text(list.name).font(.system(size: 13)).lineLimit(1)
                     Text(list.summary).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
-                if selected {
-                    Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                }
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .opacity(selected ? 1 : 0)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 6).padding(.vertical, 4)
+            .padding(.horizontal, 4).padding(.vertical, 4)
             .contentShape(Rectangle())
             .background(hovering ? AnyShapeStyle(.quaternary.opacity(0.6)) : AnyShapeStyle(.clear),
                         in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: hovering)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
 struct DurationPill: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let label: String
     let selected: Bool
     let action: () -> Void
@@ -467,6 +468,7 @@ struct DurationPill: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -560,7 +562,7 @@ struct SwitchRow: View {
                 .toggleStyle(.switch)
                 .controlSize(.mini)
         }
-        .padding(.horizontal, 6).padding(.vertical, 4)
+        .padding(.horizontal, 4).padding(.vertical, 4)
         .contentShape(Rectangle())
         .onTapGesture { isOn.toggle() }
         .accessibilityElement(children: .combine)
@@ -581,7 +583,7 @@ struct MenuRow: View {
             HStack {
                 Text(title).font(.system(size: 13))
                 Spacer()
-                if let shortcut { Text(shortcut).font(.system(size: 12)).foregroundStyle(.tertiary) }
+                if let shortcut { Text(shortcut).font(.system(size: 12)).foregroundStyle(hovering && !disabled ? Color.white : Color.secondary) }
             }
             .padding(.horizontal, 9).padding(.vertical, 4)
             .foregroundStyle(hovering && !disabled ? Color.white : (disabled ? Color.secondary : Color.primary))

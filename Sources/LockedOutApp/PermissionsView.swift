@@ -29,46 +29,48 @@ struct PermissionsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 420)
             }
-            .padding(.top, 32)
-            .padding(.bottom, 20)
+            .padding(.top, 24)
+            .padding(.bottom, 16)
 
-            VStack(alignment: .leading, spacing: 18) {
-                PermissionSection(symbol: "gearshape.2.fill", tint: .gray, title: "Background Service",
-                                  done: serviceReady) {
-                    switch model.daemonStatus {
-                    case .enabled, .installedByScript:
-                        Text("On. Blocks keep running even when LockedOut is closed.")
-                            .foregroundStyle(.secondary)
-                    case .requiresApproval:
-                        LoginItemsSteps(compact: true)
-                    case .notRegistered:
-                        Button("Turn On…") { model.enableDaemon() }
-                    case .unavailable(let why):
-                        Text(why).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    PermissionSection(symbol: "gearshape.2.fill", tint: .gray, title: "Background Service",
+                                      done: serviceReady) {
+                        switch model.daemonStatus {
+                        case .enabled, .installedByScript:
+                            Text("On. Blocks keep running even when LockedOut is closed.")
+                                .foregroundStyle(.secondary)
+                        case .requiresApproval:
+                            LoginItemsSteps(compact: true)
+                        case .notRegistered:
+                            Button("Turn On…") { model.enableDaemon() }
+                        case .unavailable(let why):
+                            Text(why).foregroundStyle(.secondary)
+                        }
                     }
-                }
 
-                PermissionSection(symbol: "safari.fill", tint: .blue, title: "Browsers",
-                                  done: !browsersPending) {
-                    Text("Lets LockedOut see the address of the page you’re on to block pages and keywords. Browsers that are closed are asked the next time they’re open.")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    BrowserSetupList(askOnAppear: true)
-                }
-
-                if model.config.settings.hideBlockedNotifications {
-                    PermissionSection(symbol: "bell.slash.fill", tint: .red, title: "Full Disk Access",
-                                      done: notificationsReady) {
-                        Text("Lets LockedOut turn off notifications and red badges from blocked apps while they’re blocked.")
+                    PermissionSection(symbol: "safari.fill", tint: .blue, title: "Browsers",
+                                      done: !browsersPending) {
+                        Text("Lets LockedOut see the address of the page you’re on to block pages and keywords. Browsers that are closed are asked the next time they’re open.")
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-                        if !notificationsReady { FullDiskAccessStatus() }
+                        BrowserSetupList(askOnAppear: true)
+                    }
+
+                    if model.config.settings.hideBlockedNotifications {
+                        PermissionSection(symbol: "bell.slash.fill", tint: .red, title: "Full Disk Access",
+                                          done: notificationsReady) {
+                            Text("Lets LockedOut turn off notifications and red badges from blocked apps while they’re blocked.")
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if !notificationsReady { FullDiskAccessStatus() }
+                        }
                     }
                 }
+                .padding(.horizontal, 32)
+                .padding(.vertical, 4)
             }
-            .padding(.horizontal, 32)
-
-            Spacer(minLength: 16)
+            .scrollBounceBehavior(.basedOnSize)
 
             HStack {
                 Spacer()
@@ -83,7 +85,7 @@ struct PermissionsView: View {
             .controlSize(.large)
             .padding(20)
         }
-        .frame(width: 560, height: 740)
+        .frame(width: 560, height: min(780, (NSScreen.main?.visibleFrame.height ?? 800) - 40))
         .windowFixedSize()
         .task {
             // Turning the service on registers it, which makes macOS show its own

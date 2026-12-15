@@ -52,6 +52,26 @@ actor ConfigStore {
         try? JSONStore.save(stats, to: LockedOutPaths.statsFile(home: home), mode: 0o600)
     }
 
+    private var reasonsPath: String { directory + "/reasons.json" }
+
+    func loadReasons() throws -> [SessionReason] {
+        do { return try JSONStore.load([SessionReason].self, from: reasonsPath, limit: 32 << 20) }
+        catch AtomicFileError.posix(_, ENOENT) { return [] }
+    }
+
+    func appendReason(_ reason: SessionReason) throws {
+        guard !deleted else { return }
+        ensureDirectories()
+        var entries = try loadReasons()
+        entries.append(reason)
+        try JSONStore.save(entries, to: reasonsPath, mode: 0o600)
+    }
+
+    func clearReasons() throws {
+        do { try FileManager.default.removeItem(atPath: reasonsPath) }
+        catch CocoaError.fileNoSuchFile { }
+    }
+
     /// Drops a request for the daemon (it watches this folder).
     func submit(_ request: DaemonRequest) throws {
         guard !deleted else { return }

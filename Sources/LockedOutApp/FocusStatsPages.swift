@@ -24,18 +24,36 @@ struct StatisticsPage: View {
             .glassPanel()
 
             GlassSection("Focus Time, Last 7 Days") {
-                // Minutes until there's an hour or more on some day, so small numbers stay readable.
-                let inHours = week.contains { $0.day.focusSeconds >= 3600 }
-                let unit = inHours ? "Hours" : "Minutes"
-                Chart(week, id: \.date) { entry in
-                    BarMark(x: .value("Day", entry.date, unit: .day),
-                            y: .value(unit, entry.day.focusSeconds / (inHours ? 3600 : 60)))
-                        .foregroundStyle(Color.accentColor.gradient)
-                        .cornerRadius(5)
+                VStack(spacing: 6) {
+                    Chart(week, id: \.date) { entry in
+                        BarMark(x: .value("Day", entry.date, unit: .day),
+                                y: .value("Minutes", entry.day.focusSeconds / 60))
+                            .foregroundStyle(Color.accentColor.gradient)
+                            .cornerRadius(5)
+                    }
+                    .chartXAxis(.hidden)
+                    .chartYAxis {
+                        AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisGridLine() }
+                    }
+                    .frame(height: 130)
+
+                    HStack(spacing: 0) {
+                        ForEach(week, id: \.date) { entry in
+                            let seconds = entry.day.focusSeconds
+                            VStack(spacing: 2) {
+                                Text(entry.date, format: .dateTime.weekday(.abbreviated))
+                                    .foregroundStyle(.secondary)
+                                Text(seconds > 0 && seconds < 60 ? "<1m" : formatDuration(seconds))
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                            .font(.callout)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
                 }
-                .chartXAxis { AxisMarks(values: .stride(by: .day)) { _ in AxisValueLabel(format: .dateTime.weekday(.abbreviated)) } }
-                .chartYAxisLabel(unit)
-                .frame(height: 170)
             }
 
             GlassSection("Most Used Apps Today") { topList(today.top(\.apps, 6), total: today.activeSeconds) }

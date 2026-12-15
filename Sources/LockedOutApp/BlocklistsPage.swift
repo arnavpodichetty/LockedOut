@@ -3,12 +3,16 @@ import UniformTypeIdentifiers
 import LockedOutCore
 
 struct BlocklistsPage: View {
+    let width: CGFloat
     @Environment(AppModel.self) private var model
     @State private var selection: UUID?
     @State private var confirmDelete = false
     @State private var importError: String?
 
     var body: some View {
+        // Leave room for the rule picker and action buttons in narrow windows.
+        let fullSidebar: CGFloat = 230
+        let sidebarWidth = min(fullSidebar, max(164, width - 480))
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 List(model.config.blocklists, selection: $selection) { list in
@@ -32,11 +36,10 @@ struct BlocklistsPage: View {
                              canRemove: selection.map { canDelete($0) } ?? false,
                              extra: AnyView(addMenu))
             }
-            .frame(width: 230)
+            .frame(width: sidebarWidth)
             .glassPanel(cornerRadius: 22)
-            .padding(.leading, 20)
-            .padding(.top, 28)      // lines up with the editor's first panel
-            .padding(.bottom, 20)
+            .padding(.leading, PageLayout.inset)
+            .padding(.vertical, PageLayout.inset)
             Group {
                 if let id = selection, model.config.blocklist(id) != nil {
                     BlocklistEditor(id: id).id(id)
@@ -47,6 +50,8 @@ struct BlocklistsPage: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: fullSidebar + PageLayout.column + 3 * PageLayout.inset)
+        .frame(maxWidth: .infinity)
         .onAppear { if selection == nil { selection = model.config.blocklists.first?.id } }
         .confirmationDialog("Delete “\(selection.flatMap { model.config.blocklist($0)?.name } ?? "")”?",
                             isPresented: $confirmDelete) {
@@ -517,7 +522,7 @@ struct CustomAppRuleSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Custom App Rule").font(.headline)
+            Text("Custom App Rule").font(.title3.bold())
             Form {
                 Picker("Match", selection: $field) {
                     ForEach(AppMatchField.allCases) { Text($0.label).tag($0) }
@@ -541,7 +546,6 @@ struct CustomAppRuleSheet: View {
                 .disabled(value.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .padding(20)
-        .frame(width: 400)
+        .dialogLayout()
     }
 }

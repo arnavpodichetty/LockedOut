@@ -4,6 +4,7 @@ import LockedOutCore
 /// The main window's Focus page: what's blocked now, starting a block, and today at a glance,
 /// in glass panels.
 struct HomePage: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
     @State private var selectedList: UUID?
     @State private var minutes = 60
@@ -12,50 +13,30 @@ struct HomePage: View {
     @State private var customHours = 0
     @State private var customMinutes = 0
     @State private var enforce = false
-    @State private var confirmEnforce = false
-    @State private var askPassword = false
+    @State private var sessionPrompt: SessionPrompt?
 
     private let durations = [30, 45, 60, 120]
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                header
+        PageColumn {
+            header
 
-                if model.hasActiveBlocks {
-                    VStack(alignment: .leading, spacing: 10) {
-                        PageSectionTitle("Blocking Now")
-                        ActiveBlocks(large: true)
-                    }
+            if model.hasActiveBlocks {
+                VStack(alignment: .leading, spacing: 10) {
+                    PageSectionTitle("Blocking Now")
+                    ActiveBlocks(large: true, prompt: $sessionPrompt)
                 }
-
-                if model.hasStatusCallouts {
-                    VStack(spacing: 10) { StatusCallouts(large: true) }
-                }
-
-                startPanel
-                todayPanel
             }
-            .frame(maxWidth: 680)
-            .padding(.horizontal, 32)
-            .padding(.vertical, 28)
-            .frame(maxWidth: .infinity)
+
+            if model.hasStatusCallouts {
+                VStack(spacing: 10) { StatusCallouts(large: true) }
+            }
+
+            startPanel
+            todayPanel
         }
         .task { await model.refreshDaemon() }
-        .alert("Start a Lockdown?", isPresented: $confirmEnforce) {
-            Button("Cancel", role: .cancel) {}
-            Button("Start Lockdown") { start(enforced: true) }
-        } message: {
-            Text("No ending early, no breaks, no quitting or uninstalling LockedOut until it’s over.")
-        }
-        .passwordPrompt("Enter Password to Restart Block", confirm: "Restart", isPresented: $askPassword) {
-            if enforce {
-                // Let the password alert close before the next one opens.
-                Task { try? await Task.sleep(for: .milliseconds(300)); confirmEnforce = true }
-            } else {
-                start(enforced: false)
-            }
-        }
+        .sessionPrompt($sessionPrompt)
     }
 
     // MARK: Header
@@ -65,7 +46,7 @@ struct HomePage: View {
             Image(systemName: model.policy.isActive ? "lock" : "lock.open")
                 .font(.system(size: 26, weight: .semibold))
                 .foregroundStyle(Color.primary)
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 .frame(width: 64, height: 64)
                 .glassPanel(cornerRadius: 32)
                 .accessibilityHidden(true)
@@ -124,11 +105,11 @@ struct HomePage: View {
                     HStack(spacing: 6) {
                         ForEach(durations, id: \.self) { m in
                             DurationChip(label: formatDuration(TimeInterval(m * 60)), selected: !custom && minutes == m) {
-                                withAnimation(.snappy) { minutes = m; custom = false }
+                                withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { minutes = m; custom = false }
                             }
                         }
                         DurationChip(label: "Custom", selected: custom) {
-                            withAnimation(.snappy) { custom = true }
+                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { custom = true }
                         }
                     }
                 }
@@ -197,21 +178,14 @@ struct HomePage: View {
         FocusSession.minutes(custom: custom, preset: minutes, days: customDays, hours: customHours, minutes: customMinutes)
     }
 
-    /// Restarting replaces the running block, which ends it early, so it needs the password.
     private func begin() {
-        if model.hasPassword && model.startReplacesBlock {
-            askPassword = true
-        } else if enforce {
-            confirmEnforce = true
-        } else {
-            start(enforced: false)
-        }
-    }
-
-    private func start(enforced: Bool) {
         guard let id = chosenList, blockMinutes > 0 else { return }
-        model.startBlock(blocklistIDs: [id], minutes: blockMinutes, enforced: enforced)
-        enforce = false
+        let duration = blockMinutes, lockdown = enforce
+        SessionPrompt.request(.start(lockdown: lockdown), model: model, prompt: $sessionPrompt) { reason in
+            let started = model.startBlock(blocklistIDs: [id], minutes: duration, enforced: lockdown, reason: reason)
+            if started { enforce = false }
+            return started
+        }
     }
 
     // MARK: Today
@@ -332,6 +306,7 @@ struct PageSectionTitle: View {
 
 /// A blocklist to pick, as a tile with its symbol and what it blocks.
 struct BlocklistTile: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let list: Blocklist
     let selected: Bool
     let select: () -> Void
@@ -374,8 +349,8 @@ struct BlocklistTile: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .animation(.snappy(duration: 0.2), value: selected)
-        .animation(.easeOut(duration: 0.15), value: hovering)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: selected)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

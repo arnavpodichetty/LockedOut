@@ -72,14 +72,14 @@ extension AppModel {
     /// Whether starting a block now would replace one that's running. Daily limits keep running.
     var startReplacesBlock: Bool { activeSessions.contains { !$0.isDailyLimit } }
 
-    func startBlock(blocklistIDs: [UUID], minutes: Int, enforced: Bool) {
+    func startBlock(blocklistIDs: [UUID], minutes: Int, enforced: Bool, reason: String) -> Bool {
         let now = Date()
         let seconds = min(max(60, TimeInterval(minutes) * 60), FocusSession.maximumDuration)
         let names = blocklistIDs.compactMap { config.blocklist($0)?.name }
         let session = FocusSession(name: names.joined(separator: ", "), blocklistIDs: blocklistIDs, start: now,
                                    end: now.addingTimeInterval(seconds),
                                    enforced: enforced)
-        mutate { $0.startSession(session, now: now) }
+        return mutate { $0.startSession(session, now: now, reason: reason) }
     }
 
     /// Snapshots each enforced source into a daemon-owned lock, so quitting LockedOut or editing

@@ -3,6 +3,7 @@ import LockedOutCore
 
 /// First-run setup: what LockedOut does, the background service, browsers, and a first blocklist.
 struct OnboardingView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var step = 0
@@ -10,17 +11,24 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Group {
-                switch step {
-                case 0: welcome
-                case 1: service
-                case 2: browsers
-                case 3: notifications
-                default: ready
+            ScrollView {
+                Group {
+                    switch step {
+                    case 0: welcome
+                    case 1: service
+                    case 2: browsers
+                    case 3: notifications
+                    default: ready
+                    }
                 }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 48)
+                .padding(.vertical, 8)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 48)
+            .defaultScrollAnchor(step == 4 ? .center : .top, for: .alignment)
+            .scrollBounceBehavior(.basedOnSize)
+            .id(step)
+            .transition(.opacity)
             .padding(.top, 36)
 
             HStack {
@@ -33,10 +41,14 @@ struct OnboardingView: View {
                 .accessibilityLabel("Step \(step + 1) of \(steps)")
                 Spacer()
                 if step > 0 {
-                    Button("Back") { withAnimation { step -= 1 } }
+                    Button("Back") { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { step -= 1 } }
                 }
                 Button(step == steps - 1 ? "Done" : "Continue") {
-                    if step == steps - 1 { finish() } else { withAnimation { step += 1 } }
+                    if step == steps - 1 {
+                        finish()
+                    } else {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { step += 1 }
+                    }
                 }
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
@@ -194,6 +206,7 @@ struct FullDiskAccessStatus: View {
 
 /// Installed browsers, with what LockedOut needs for each (Automation permission).
 struct BrowserSetupList: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
     var boxed = true
     /// Shows macOS's permission prompt right away for each open browser that hasn't been asked.
@@ -217,7 +230,7 @@ struct BrowserSetupList: View {
                     Label("Page and keyword blocking is on in all your browsers", systemImage: "checkmark.circle.fill")
                         .symbolRenderingMode(.multicolor)
                     Spacer()
-                    Button("Show Browsers") { withAnimation(.snappy) { expanded = true } }
+                    Button("Show Browsers") { withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) { expanded = true } }
                         .controlSize(.small)
                 }
             } else {

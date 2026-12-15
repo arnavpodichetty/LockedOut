@@ -11,50 +11,30 @@ import SwiftUI
 extension NSHostingView: HostingSizing {}
 
 extension View {
-    /// Gives this view's window a fixed minimum content size, owned by AppKit, not SwiftUI.
-    func windowMinSize(width: CGFloat, height: CGFloat) -> some View {
-        background(WindowLimits(mode: .min(NSSize(width: width, height: height))))
-    }
-
     /// Keeps this view's window at the size SwiftUI first gave it, owned by AppKit from then on.
     /// For fixed-size windows (`.windowResizability(.contentSize)`).
     func windowFixedSize() -> some View {
-        background(WindowLimits(mode: .fixed))
+        background(WindowLimits())
     }
 }
 
 private struct WindowLimits: NSViewRepresentable {
-    enum Mode { case min(NSSize), fixed }
-    let mode: Mode
-
-    func makeNSView(context: Context) -> Probe { Probe(mode: mode) }
+    func makeNSView(context: Context) -> Probe { Probe() }
     func updateNSView(_ view: Probe, context: Context) {}
 
     final class Probe: NSView {
-        let mode: Mode
         private var observer: NSObjectProtocol?
         private var fixedSize: NSSize?
-
-        init(mode: Mode) {
-            self.mode = mode
-            super.init(frame: .zero)
-        }
-        required init?(coder: NSCoder) { fatalError() }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let observer { NotificationCenter.default.removeObserver(observer) }
             observer = nil
             guard let window else { return }
-            switch mode {
-            case .min:
-                apply(to: window)
-            case .fixed:
-                // Let SwiftUI size the window once, then take over.
-                DispatchQueue.main.async { [weak self, weak window] in
-                    guard let self, let window, window === self.window else { return }
-                    self.apply(to: window)
-                }
+            // Let SwiftUI size the window once, then take over.
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window, window === self.window else { return }
+                self.apply(to: window)
             }
             // SwiftUI may reapply its sizing when the window is shown again; undo it each time.
             observer = NotificationCenter.default.addObserver(
@@ -69,20 +49,11 @@ private struct WindowLimits: NSViewRepresentable {
             if let host = window.contentView as? any HostingSizing, !host.sizingOptions.isEmpty {
                 host.sizingOptions = []
             }
-            switch mode {
-            case .min(let size):
-                // MainWindow draws its own full-width line under the title bar; the system one is
-                // drawn only above scroll views, which gave Blocklists half a line.
-                window.titlebarSeparatorStyle = .none
-                window.contentMinSize = size
-                window.contentMaxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
-            case .fixed:
-                let size = fixedSize ?? window.contentRect(forFrameRect: window.frame).size
-                fixedSize = size
-                window.contentMinSize = size
-                window.contentMaxSize = size
-                window.styleMask.remove(.resizable)
-            }
+            let size = fixedSize ?? window.contentRect(forFrameRect: window.frame).size
+            fixedSize = size
+            window.contentMinSize = size
+            window.contentMaxSize = size
+            window.styleMask.remove(.resizable)
             #if DEBUG
             if ProcessInfo.processInfo.environment["LOCKEDOUT_DEBUG_SIZING"] != nil {
                 let opts = (window.contentView as? any HostingSizing)?.sizingOptions.rawValue ?? -1

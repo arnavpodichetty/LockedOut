@@ -1,21 +1,34 @@
 import SwiftUI
 
-/// The look of the Focus page, for every page: a centered column of glass panels.
-/// Use like `Form`: `GlassForm { GlassSection("Title") { rows } }`.
-struct GlassForm<Content: View>: View {
-    var maxWidth: CGFloat = 680
+/// Shared insets keep the panel edges aligned as the user changes tabs.
+enum PageLayout {
+    static let inset: CGFloat = 28
+    static let column: CGFloat = 680
+    static let spacing: CGFloat = 22
+}
+
+struct PageColumn<Content: View>: View {
+    var maxWidth: CGFloat = PageLayout.column
     @ViewBuilder var content: Content
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                content
-            }
-            .frame(maxWidth: maxWidth)
-            .padding(.horizontal, 32)
-            .padding(.vertical, 28)
-            .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: PageLayout.spacing) { content }
+                .frame(maxWidth: maxWidth)
+                .padding(PageLayout.inset)
+                .frame(maxWidth: .infinity)
         }
+    }
+}
+
+/// A centered column of glass panels.
+/// Use like `Form`: `GlassForm { GlassSection("Title") { rows } }`.
+struct GlassForm<Content: View>: View {
+    var maxWidth: CGFloat = PageLayout.column
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        PageColumn(maxWidth: maxWidth) { content }
         .toggleStyle(RowToggleStyle())
         .labeledContentStyle(RowLabeledContentStyle())
         .glassButtonStyle()
@@ -36,6 +49,7 @@ struct GlassSection<Content: View, Header: View, Footer: View>: View {
     }
 
     private var hasHeader: Bool { Header.self != EmptyView.self }
+    private var hasFooter: Bool { Footer.self != EmptyView.self }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -64,6 +78,7 @@ struct GlassSection<Content: View, Header: View, Footer: View>: View {
         .padding(22)
         // Without a header the first row's own top padding would add to the panel's.
         .padding(.top, hasHeader ? 0 : -9)
+        .padding(.bottom, hasFooter ? 0 : -9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassPanel()
     }

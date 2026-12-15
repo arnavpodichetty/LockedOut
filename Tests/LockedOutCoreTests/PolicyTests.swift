@@ -252,6 +252,52 @@ final class SingleBlockTests: XCTestCase {
         return (c, s)
     }
 
+    func testIntentionalAccessDefaultsOffAndPersists() throws {
+        var settings = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+        XCTAssertFalse(settings.intentionalAccess)
+        settings.intentionalAccess = true
+        let data = try JSONEncoder().encode(settings)
+        XCTAssertTrue(try JSONDecoder().decode(AppSettings.self, from: data).intentionalAccess)
+    }
+
+    func testIntentionalAccessRejectsBlankInterruptionsWithoutChangingBlock() {
+        var (c, s) = videoBlock()
+        c.settings.intentionalAccess = true
+        let original = c
+        let at = t0.addingTimeInterval(60)
+        for reason in ["", "  \t\n"] {
+            XCTAssertFalse(c.startBreak(s.id, minutes: 5, now: at, reason: reason))
+            XCTAssertFalse(c.endSession(s.id, now: at, reason: reason))
+            XCTAssertFalse(c.startSession(session(at, minutes: 30), now: at, reason: reason))
+            XCTAssertEqual(c, original)
+        }
+        c.settings.intentionalAccess = false
+        XCTAssertTrue(c.endSession(s.id, now: at))
+    }
+
+    func testIntentionalAccessValidReasonsAreTransient() throws {
+        var (c, s) = videoBlock()
+        c.settings.intentionalAccess = true
+        let reason = "Answer a family call"
+        XCTAssertTrue(c.startBreak(s.id, minutes: 5, now: t0, reason: reason))
+        c.endBreak(s.id, now: t0.addingTimeInterval(10))
+        let at = t0.addingTimeInterval(60)
+        XCTAssertTrue(c.endSession(s.id, now: at, reason: reason))
+        XCTAssertTrue(c.startSession(session(at, minutes: 30), now: at))
+        XCTAssertTrue(c.startSession(session(at, minutes: 45), now: at, reason: reason))
+        XCTAssertFalse(String(decoding: try JSONStore.encoder().encode(c), as: UTF8.self).contains(reason))
+    }
+
+    func testReasonDoesNotOverrideLockdown() {
+        var c = LockedOutConfig()
+        c.settings.intentionalAccess = true
+        let locked = session(t0, minutes: 30, enforced: true)
+        XCTAssertTrue(c.startSession(locked, now: t0))
+        XCTAssertFalse(c.endSession(locked.id, now: t0, reason: "Lunch"))
+        XCTAssertFalse(c.startBreak(locked.id, minutes: 5, now: t0, reason: "Lunch"))
+        XCTAssertFalse(c.startSession(session(t0, minutes: 5), now: t0, reason: "Lunch"))
+    }
+
     func testABreakStopsBlockingThenItResumes() {
         for minutes in AppSettings.breakLengthChoices {
             var (c, s) = videoBlock()

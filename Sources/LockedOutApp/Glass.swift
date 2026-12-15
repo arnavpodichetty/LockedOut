@@ -41,3 +41,12 @@ struct GlassGroup<Content: View>: View {
         }
     }
 }
+
+extension View {
+    /// Shared button shape and spacing for modal forms, with native default and cancel actions.
+    func dialogLayout(width: CGFloat = 400) -> some View {
+        padding(22)
+            .frame(width: width)
+            .buttonBorderShape(.capsule)
+    }
+}

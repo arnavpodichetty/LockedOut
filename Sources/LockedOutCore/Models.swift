@@ -126,6 +126,13 @@ public struct AppSettings: Codable, Hashable, Sendable {
     /// Turn off notifications and Dock badges for blocked apps while they're blocked.
     public var hideBlockedNotifications = true
     public var trackUsage = true
+    public var intentionalAccess = false
+    public var saveReasons = false
+
+    /// Reason text is never stored in the config.
+    public func acceptsReason(_ reason: String) -> Bool {
+        !intentionalAccess || !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
     /// Salted hash of the optional settings password. Nil = no password.
     public var passwordHash: String?
     public var onboardingComplete = false
@@ -146,6 +153,8 @@ public struct AppSettings: Codable, Hashable, Sendable {
         let d = AppSettings()
         showHUD = try c.decodeIfPresent(Bool.self, forKey: .showHUD) ?? d.showHUD
         hideBlockedNotifications = try c.decodeIfPresent(Bool.self, forKey: .hideBlockedNotifications) ?? d.hideBlockedNotifications
+        saveReasons = try c.decodeIfPresent(Bool.self, forKey: .saveReasons) ?? d.saveReasons
+        intentionalAccess = try c.decodeIfPresent(Bool.self, forKey: .intentionalAccess) ?? d.intentionalAccess
         trackUsage = try c.decodeIfPresent(Bool.self, forKey: .trackUsage) ?? d.trackUsage
         passwordHash = try c.decodeIfPresent(String.self, forKey: .passwordHash)
         onboardingComplete = try c.decodeIfPresent(Bool.self, forKey: .onboardingComplete) ?? d.onboardingComplete
@@ -238,12 +247,21 @@ public struct LockedOutConfig: Codable, Hashable, Sendable {
     /// running, so starting again just restarts the timer. Daily limits keep running. Refused
     /// (returns false) while a locked block is running.
     @discardableResult
-    public mutating func startSession(_ session: FocusSession, now: Date) -> Bool {
+    public mutating func startSession(_ session: FocusSession, now: Date, reason: String = "") -> Bool {
         guard lockedSession(at: now) == nil else { return false }
         for i in sessions.indices where !sessions[i].isDailyLimit && sessions[i].isRunning(at: now) {
+            guard settings.acceptsReason(reason) else { return false }
             sessions[i].end = now
         }
         sessions.append(session)
+        return true
+    }
+
+    @discardableResult
+    public mutating func endSession(_ id: UUID, now: Date, reason: String = "") -> Bool {
+        guard settings.acceptsReason(reason), let i = sessions.firstIndex(where: { $0.id == id }),
+              sessions[i].canEnd, sessions[i].isRunning(at: now) else { return false }
+        sessions[i].end = now
         return true
     }
 
@@ -266,8 +284,8 @@ public struct LockedOutConfig: Codable, Hashable, Sendable {
     /// Stops blocking `id` for `minutes`; it starts again by itself after. Returns false if
     /// a break isn't allowed now (see `canTakeBreak`).
     @discardableResult
-    public mutating func startBreak(_ id: UUID, minutes: Int, now: Date) -> Bool {
-        guard AppSettings.breakLengthChoices.contains(minutes), canTakeBreak(id, at: now),
+    public mutating func startBreak(_ id: UUID, minutes: Int, now: Date, reason: String = "") -> Bool {
+        guard settings.acceptsReason(reason), AppSettings.breakLengthChoices.contains(minutes), canTakeBreak(id, at: now),
               let i = sessions.firstIndex(where: { $0.id == id }) else { return false }
         let end = min(sessions[i].end, now.addingTimeInterval(TimeInterval(minutes * 60)))
         sessions[i].breakStart = now

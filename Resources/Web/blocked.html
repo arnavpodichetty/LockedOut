@@ -8,23 +8,24 @@
 <style>
   :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --card: rgba(0,0,0,.04); --accent: #0071e3; }
   @media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --muted: #98989d; --card: rgba(255,255,255,.06); --accent: #2997ff; } }
-  html, body { height: 100%; margin: 0; }
+  html, body { min-height: 100vh; margin: 0; }
   body {
     font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
     color: var(--fg); background: Canvas;
-    display: grid; place-items: center; text-align: center;
+    display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; text-align: center;
     -webkit-font-smoothing: antialiased;
   }
-  main { max-width: 440px; padding: 32px; }
+  main { box-sizing: border-box; width: min(100%, 504px); min-width: 0; padding: clamp(16px, 5vw, 32px); }
   .icon { width: 56px; height: 56px; margin: 0 auto 20px; color: var(--muted); }
   h1 { font-size: 28px; font-weight: 700; letter-spacing: -.01em; margin: 0 0 8px; }
-  .site { font-weight: 600; word-break: break-all; }
+  .site { font-weight: 600; overflow-wrap: anywhere; }
   p { margin: 0 0 6px; color: var(--muted); }
   .until { color: var(--fg); font-weight: 500; margin-top: 14px; }
   .details { margin-top: 24px; padding: 12px 16px; border-radius: 12px; background: var(--card);
              font-size: 13px; color: var(--muted); text-align: left; }
   .details div { display: flex; justify-content: space-between; gap: 16px; padding: 2px 0; }
-  .details span:last-child { color: var(--fg); text-align: right; word-break: break-word; }
+  .details span:last-child { color: var(--fg); text-align: right; overflow-wrap: anywhere; }
+  .details span:first-child { flex-shrink: 0; }
   .brand { margin-top: 28px; font-size: 12px; color: var(--muted); letter-spacing: .02em; }
 </style>
 </head>

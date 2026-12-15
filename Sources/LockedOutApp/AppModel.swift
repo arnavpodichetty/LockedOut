@@ -30,6 +30,27 @@ final class AppModel {
         return m
     }()
     var stats = UsageStats()
+    @ObservationIgnored private var reasonWrite: Task<Void, Never>?
+
+    func saveReason(_ reason: SessionReason) {
+        let previous = reasonWrite
+        reasonWrite = Task {
+            await previous?.value
+            do { try await store.appendReason(reason) }
+            catch { lastError = "Couldn’t save your reason. \(error.localizedDescription)" }
+        }
+    }
+
+    func savedReasons() async throws -> [SessionReason] {
+        await reasonWrite?.value
+        return try await store.loadReasons()
+    }
+
+    func clearReasons() async throws {
+        await reasonWrite?.value
+        try await store.clearReasons()
+    }
+
     private(set) var userDataDeleted = false
     /// Today's time on blocklists with a daily limit. Kept in UserDefaults; see `saveLimitUsage`.
     var limitUsage = DailyLimitUsage.loadSaved()
@@ -171,11 +192,12 @@ final class AppModel {
         }
     }
 
-    func mutate(_ change: (inout LockedOutConfig) -> Void) {
+    @discardableResult
+    func mutate<T>(_ change: (inout LockedOutConfig) -> T) -> T {
         var c = config
-        change(&c)
+        let result = change(&c)
         c.pruneSessions(now: Date())
-        guard c != config else { return }
+        guard c != config else { return result }
         config = c
         reevaluate()
         // Coalesce bursts (typing in a field) into one write; the daemon reloads on each write.
@@ -187,6 +209,7 @@ final class AppModel {
                 lastError = "Couldn’t save settings: \(error.localizedDescription)"
             }
         }
+        return result
     }
 
     /// Writes pending changes and today's statistics now (before quitting).
@@ -194,6 +217,7 @@ final class AppModel {
         guard loaded else { return }
         saveLimitUsage()
         saveTask?.cancel()
+        await reasonWrite?.value
         try? await store.save(config)
         if config.settings.trackUsage { await store.saveStats(stats) }
     }
@@ -203,20 +227,6 @@ final class AppModel {
     var activeSessions: [FocusSession] {
         let now = Date()
         return config.sessions.filter { $0.start <= now && now < $0.end }
-    }
-
-    /// Ends a block now. Locked blocks and daily limits can't be ended (the UI never offers it,
-    /// and a locked block's lock in the daemon keeps blocking anyway).
-    func endSession(_ id: UUID) {
-        guard let s = config.sessions.first(where: { $0.id == id }), s.canEnd else { return }
-        mutate { c in
-            if let i = c.sessions.firstIndex(where: { $0.id == id }) { c.sessions[i].end = Date() }
-        }
-    }
-
-    /// Stops blocking for 1, 5 or 10 minutes; the block starts again by itself.
-    func startBreak(_ id: UUID, minutes: Int) {
-        mutate { $0.startBreak(id, minutes: minutes, now: Date()) }
     }
 
     func endBreak(_ id: UUID) {

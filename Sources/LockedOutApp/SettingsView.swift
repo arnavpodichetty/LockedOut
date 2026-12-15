@@ -6,6 +6,7 @@ struct GeneralSettingsView: View {
     @State private var launchAtLogin = DaemonService.launchAtLogin
     @State private var showUninstall = false
     @State private var showPassword = false
+    @State private var showReasons = false
     @State private var removePassword = false
     @AppStorage(AppPresence.menuBarKey) private var showInMenuBar = false
     @AppStorage(AppPresence.hideDockKey) private var hideDockIcon = false
@@ -42,6 +43,7 @@ struct GeneralSettingsView: View {
         }
         .task { await model.refreshDaemon() }
         .sheet(isPresented: $showUninstall) { UninstallSheet() }
+        .sheet(isPresented: $showReasons) { SavedReasonsSheet() }
         .sheet(isPresented: $showPassword) { PasswordSheet() }
         .passwordPrompt("Enter Current Password", confirm: "Remove Password", isPresented: $removePassword) {
             model.setPassword(nil)
@@ -127,6 +129,18 @@ struct GeneralSettingsView: View {
                 Text("Time between breaks")
                 Text("Breaks last 1, 5 or 10 minutes. Not during a lockdown.")
             }
+            Toggle(isOn: settings.intentionalAccess) {
+                Text("Intentional Access")
+                Text("Ask for a short reason before taking a break, ending a block early, or restarting it.")
+            }
+            Toggle(isOn: settings.saveReasons) {
+                Text("Save Reasons")
+                Text("Keep a history of your Intentional Access reasons on this Mac.")
+            }
+            .disabled(!model.config.settings.intentionalAccess)
+            LabeledContent("Saved Reasons") {
+                Button("View History…") { showReasons = true }
+            }
             LabeledContent {
                 HStack {
                     Button(model.hasPassword ? "Change…" : "Set…") { showPassword = true }
@@ -184,6 +198,7 @@ struct GeneralSettingsView: View {
 /// Settings' page switcher: quieter than the tab bar above it. A faint track, equal-width
 /// options, and a soft pill that slides to the chosen one.
 private struct CategorySwitcher: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var selection: GeneralSettingsView.Category
     @Namespace private var pill
 
@@ -192,28 +207,29 @@ private struct CategorySwitcher: View {
             ForEach(GeneralSettingsView.Category.allCases) { c in
                 let selected = c == selection
                 Button {
-                    withAnimation(.snappy(duration: 0.25)) { selection = c }
+                    selection = c
                 } label: {
                     Text(c.title)
                         .font(.system(size: 13, weight: selected ? .semibold : .regular))
                         .foregroundStyle(selected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                         .frame(width: 92)
                         .padding(.vertical, 6)
-                        .background {
-                            if selected {
-                                Capsule()
-                                    .fill(Color.primary.opacity(0.12))
-                                    .matchedGeometryEffect(id: "pill", in: pill)
-                            }
-                        }
+                        .matchedGeometryEffect(id: c, in: pill)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .background {
+            Capsule()
+                .fill(Color.primary.opacity(0.12))
+                .matchedGeometryEffect(id: selection, in: pill, isSource: false)
+                .allowsHitTesting(false)
+        }
         .padding(3)
         .background(Color.primary.opacity(0.05), in: Capsule())
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: selection)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Settings category")
     }
@@ -250,8 +266,8 @@ struct PasswordSheet: View {
     @State private var wrongCurrent = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(model.hasPassword ? "Change Password" : "Set a Password").font(.headline)
+        VStack(alignment: .leading, spacing: 16) {
+            Text(model.hasPassword ? "Change Password" : "Set a Password").font(.title3.bold())
             Form {
                 if model.hasPassword {
                     SecureField("Current password", text: $current)
@@ -276,12 +292,11 @@ struct PasswordSheet: View {
                     model.setPassword(first)
                     dismiss()
                 }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(first.count < 4 || first != second)
+                .keyboardShortcut(.defaultAction)
+                .disabled(first.count < 4 || first != second)
             }
         }
-        .padding(20)
-        .frame(width: 380)
+        .dialogLayout()
     }
 }
 
@@ -295,7 +310,7 @@ struct UninstallSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Uninstall LockedOut?")
-                .font(.title2.bold())
+                .font(.title3.bold())
             VStack(alignment: .leading, spacing: 6) {
                 Text("LockedOut will:")
                 Label("End all blocks", systemImage: "lock.open")
@@ -304,7 +319,7 @@ struct UninstallSheet: View {
                 Label("Move LockedOut to the Trash", systemImage: "trash")
             }
             .labelStyle(.titleAndIcon)
-            Toggle("Also delete my blocklists and usage history", isOn: $deleteData)
+            Toggle("Also delete my blocklists, usage history and saved reasons", isOn: $deleteData)
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
             }
@@ -323,7 +338,6 @@ struct UninstallSheet: View {
                 .disabled(working)
             }
         }
-        .padding(20)
-        .frame(width: 420)
+        .dialogLayout(width: 440)
     }
 }
