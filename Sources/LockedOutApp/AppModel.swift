@@ -22,6 +22,10 @@ final class AppModel {
     @ObservationIgnored let store = ConfigStore()
     @ObservationIgnored let blocker = AppBlocker()
     @ObservationIgnored let silencer = NotificationSilencer()
+    private(set) var dockProblem: String?
+    @ObservationIgnored private var dockTask: Task<Void, Never>?
+    @ObservationIgnored private var lastDockPolicy: ActivePolicy?
+    @ObservationIgnored private var restoringDock = false
     @ObservationIgnored private var silenceTask: Task<Void, Never>?
     @ObservationIgnored private var lastNotificationUpdate: (policy: ActivePolicy, enabled: Bool)?
     @ObservationIgnored private(set) lazy var browsers: BrowserMonitor = {
@@ -146,8 +150,30 @@ final class AppModel {
 
     // MARK: Policy
 
-    /// Hides notifications and badges from blocked apps; restores them once they're not blocked.
-    /// Updates run one after another, in order.
+    private func updateDockPins() {
+        let target = !restoringDock && config.settings.hideBlockedDockApps ? policy : ActivePolicy()
+        guard target != lastDockPolicy else { return }
+        lastDockPolicy = target
+        let previous = dockTask
+        dockTask = Task {
+            await previous?.value
+            do {
+                try await Task.detached { try DockPreferences.update(target) }.value
+                dockProblem = nil
+            } catch {
+                dockProblem = "Couldn’t update Dock pins. LockedOut will try again automatically."
+                log.error("Dock update failed: \(String(describing: error))")
+                if lastDockPolicy == target { lastDockPolicy = nil }
+            }
+        }
+    }
+
+    func restoreDockPins() async {
+        restoringDock = true
+        updateDockPins()
+        await dockTask?.value
+    }
+
     func updateNotifications(force: Bool = false) {
         let policy = self.policy, enabled = config.settings.hideBlockedNotifications
         // Reading usernoted's settings isn't free; most config edits don't change what's muted.
@@ -179,6 +205,7 @@ final class AppModel {
             browsers.update(policy: newPolicy, settings: config.settings, hostsActive: daemonRunning)
             submitLocks(for: newPolicy)
             updateNotifications()
+            updateDockPins()
         }
 
         transitionTask?.cancel()
@@ -255,6 +282,7 @@ final class AppModel {
     }
 
     func refreshDaemon() async {
+        if loaded && dockProblem != nil { updateDockPins() }
         daemonStatus = DaemonService.status
         let (state, newLocks) = await store.loadDaemon()
         daemonState = state
@@ -359,10 +387,19 @@ final class AppModel {
         // Don't start a new daily-limit session while waiting for cleanup.
         usage.stop()
         var completed = false
-        defer { if !completed { usage.start() } }
+        defer {
+            if !completed {
+                restoringDock = false
+                updateDockPins()
+                usage.start()
+            }
+        }
         mutate { $0.sessions.removeAll() }
 
         await flushSave()
+
+        await restoreDockPins()
+        if dockProblem != nil { return "Couldn’t restore Dock pins. Please try again before uninstalling." }
 
         // 2. Ask the daemon to clean /etc/hosts and its data, then wait for it.
         if daemonRunning {

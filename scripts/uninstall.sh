@@ -36,7 +36,12 @@ echo "› Quitting LockedOut…"
 pkill -x LockedOut 2>/dev/null || true
 
 echo "› Removing the login item and background service…"
-[[ -x "$APP/Contents/MacOS/LockedOut" ]] && as_user "$APP/Contents/MacOS/LockedOut" --unregister-services >/dev/null 2>&1
+if [[ -x "$APP/Contents/MacOS/LockedOut" && "$CONSOLE_UID" != 0 ]]; then
+    as_user "$APP/Contents/MacOS/LockedOut" --unregister-services || {
+        echo "Could not complete user cleanup. Kept the app and recovery data. Please retry." >&2
+        exit 1
+    }
+fi
 launchctl bootout "system/$LABEL" 2>/dev/null || true
 rm -f "/Library/LaunchDaemons/$LABEL.plist"
 

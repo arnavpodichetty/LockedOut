@@ -113,6 +113,13 @@ struct GeneralSettingsView: View {
                     Text("Needed to hide notifications.")
                 }
             }
+            Toggle(isOn: settings.hideBlockedDockApps) {
+                Text("Hide blocked apps from the Dock")
+                Text("Restore pins during breaks and when blocking ends. The Dock may briefly restart.")
+            }
+            if let problem = model.dockProblem {
+                Text(problem).font(.callout).foregroundStyle(.orange)
+            }
         }
 
         GlassSection("Breaks and Ending") {
@@ -131,7 +138,7 @@ struct GeneralSettingsView: View {
             }
             Toggle(isOn: settings.intentionalAccess) {
                 Text("Intentional Access")
-                Text("Ask for a short reason before taking a break, ending a block early, or restarting it.")
+                Text("Ask for a short reason before taking a break or ending a block early.")
             }
             Toggle(isOn: settings.saveReasons) {
                 Text("Save Reasons")

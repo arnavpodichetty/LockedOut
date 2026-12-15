@@ -20,7 +20,7 @@ struct SavedReasonsSheet: View {
                 } else if entries.isEmpty {
                     ContentUnavailableView("No Saved Reasons", systemImage: "text.bubble",
                         description: Text(model.config.settings.intentionalAccess && model.config.settings.saveReasons
-                            ? "Reasons will appear here after you take a break, end a block early, or restart it."
+                            ? "Reasons will appear here after you take a break or end a block early."
                             : "Turn on Intentional Access and Save Reasons to keep a history here."))
                 } else {
                     ScrollView {

@@ -181,8 +181,8 @@ struct HomePage: View {
     private func begin() {
         guard let id = chosenList, blockMinutes > 0 else { return }
         let duration = blockMinutes, lockdown = enforce
-        SessionPrompt.request(.start(lockdown: lockdown), model: model, prompt: $sessionPrompt) { reason in
-            let started = model.startBlock(blocklistIDs: [id], minutes: duration, enforced: lockdown, reason: reason)
+        SessionPrompt.request(.start(lockdown: lockdown), model: model, prompt: $sessionPrompt) { _ in
+            let started = model.startBlock(blocklistIDs: [id], minutes: duration, enforced: lockdown)
             if started { enforce = false }
             return started
         }

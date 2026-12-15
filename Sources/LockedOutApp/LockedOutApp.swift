@@ -12,6 +12,7 @@ struct LockedOutApp: App {
             // Used by uninstall.sh: remove the daemon and login item registrations, then exit.
             // uninstall.sh stops the app with a signal, which skips the normal quit, so give
             // blocked apps their notifications back here too.
+            do { try DockPreferences.update(ActivePolicy()) } catch { exit(1) }
             NotificationSilencer.restoreAllBlocking()
             try? DaemonService.daemon.unregister()
             try? DaemonService.setLaunchAtLogin(false)
@@ -186,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task {
                 await model.flushSave()
                 // Blocking stops when LockedOut quits, so give apps their notifications back.
+                await model.restoreDockPins()
                 await model.restoreNotifications()
                 NSApp.reply(toApplicationShouldTerminate: true)
             }

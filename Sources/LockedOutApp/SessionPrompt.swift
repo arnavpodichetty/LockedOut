@@ -28,10 +28,10 @@ struct SessionPrompt: Identifiable {
             return false
         }
 
-        var historyAction: SessionReason.Action {
+        var historyAction: SessionReason.Action? {
             switch self {
             case .end: .end
-            case .start: .restart
+            case .start: nil
             case .takeBreak(let minutes): .takeBreak(minutes)
             }
         }
@@ -51,7 +51,8 @@ struct SessionPrompt: Identifiable {
                         perform: @escaping (String) -> Bool) {
         let interrupts: Bool
         if case .start = action { interrupts = model.startReplacesBlock } else { interrupts = true }
-        let needsInput = model.config.settings.intentionalAccess || (action.checksPassword && model.hasPassword)
+        let needsReason = action.historyAction != nil && model.config.settings.intentionalAccess
+        let needsInput = needsReason || (action.checksPassword && model.hasPassword)
         if action.lockdown || (interrupts && needsInput) {
             prompt.wrappedValue = SessionPrompt(action: action, interruptsBlock: interrupts, perform: perform)
         } else {
@@ -73,7 +74,7 @@ private struct SessionPromptSheet: View {
     @State private var wrongPassword = false
     @State private var submitted = false
 
-    private var needsReason: Bool { request.interruptsBlock && model.config.settings.intentionalAccess }
+    private var needsReason: Bool { request.action.historyAction != nil && model.config.settings.intentionalAccess }
     private var needsPassword: Bool { request.interruptsBlock && request.action.checksPassword && model.hasPassword }
     private var missingReason: Bool { failedAttempts > 0 && !model.config.settings.acceptsReason(reason) }
 
@@ -147,8 +148,8 @@ private struct SessionPromptSheet: View {
         }
         submitted = true
         let interrupted = needsReason && model.startReplacesBlock
-        if request.perform(reason), interrupted,
-           let entry = SessionReason(reason, action: request.action.historyAction, settings: settings) {
+        if request.perform(reason), interrupted, let action = request.action.historyAction,
+           let entry = SessionReason(reason, action: action, settings: settings) {
             model.saveReason(entry)
         }
         dismiss()

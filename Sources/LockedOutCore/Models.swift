@@ -125,6 +125,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var showHUD = true
     /// Turn off notifications and Dock badges for blocked apps while they're blocked.
     public var hideBlockedNotifications = true
+    public var hideBlockedDockApps = false
     public var trackUsage = true
     public var intentionalAccess = false
     public var saveReasons = false
@@ -153,6 +154,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         let d = AppSettings()
         showHUD = try c.decodeIfPresent(Bool.self, forKey: .showHUD) ?? d.showHUD
         hideBlockedNotifications = try c.decodeIfPresent(Bool.self, forKey: .hideBlockedNotifications) ?? d.hideBlockedNotifications
+        hideBlockedDockApps = try c.decodeIfPresent(Bool.self, forKey: .hideBlockedDockApps) ?? d.hideBlockedDockApps
         saveReasons = try c.decodeIfPresent(Bool.self, forKey: .saveReasons) ?? d.saveReasons
         intentionalAccess = try c.decodeIfPresent(Bool.self, forKey: .intentionalAccess) ?? d.intentionalAccess
         trackUsage = try c.decodeIfPresent(Bool.self, forKey: .trackUsage) ?? d.trackUsage
@@ -247,10 +249,9 @@ public struct LockedOutConfig: Codable, Hashable, Sendable {
     /// running, so starting again just restarts the timer. Daily limits keep running. Refused
     /// (returns false) while a locked block is running.
     @discardableResult
-    public mutating func startSession(_ session: FocusSession, now: Date, reason: String = "") -> Bool {
+    public mutating func startSession(_ session: FocusSession, now: Date) -> Bool {
         guard lockedSession(at: now) == nil else { return false }
         for i in sessions.indices where !sessions[i].isDailyLimit && sessions[i].isRunning(at: now) {
-            guard settings.acceptsReason(reason) else { return false }
             sessions[i].end = now
         }
         sessions.append(session)

@@ -268,11 +268,21 @@ final class SingleBlockTests: XCTestCase {
         for reason in ["", "  \t\n"] {
             XCTAssertFalse(c.startBreak(s.id, minutes: 5, now: at, reason: reason))
             XCTAssertFalse(c.endSession(s.id, now: at, reason: reason))
-            XCTAssertFalse(c.startSession(session(at, minutes: 30), now: at, reason: reason))
             XCTAssertEqual(c, original)
         }
         c.settings.intentionalAccess = false
         XCTAssertTrue(c.endSession(s.id, now: at))
+    }
+
+    func testRestartNeedsNoReasonWithIntentionalAccessEnabled() {
+        var (c, original) = videoBlock()
+        c.settings.intentionalAccess = true
+        c.settings.saveReasons = true
+        let at = t0.addingTimeInterval(60)
+        let replacement = session(at, minutes: 30)
+        XCTAssertTrue(c.startSession(replacement, now: at))
+        XCTAssertEqual(c.sessions.first { $0.id == original.id }?.end, at)
+        XCTAssertEqual(c.sessions.filter { $0.isRunning(at: at) }, [replacement])
     }
 
     func testIntentionalAccessValidReasonsAreTransient() throws {
@@ -284,7 +294,7 @@ final class SingleBlockTests: XCTestCase {
         let at = t0.addingTimeInterval(60)
         XCTAssertTrue(c.endSession(s.id, now: at, reason: reason))
         XCTAssertTrue(c.startSession(session(at, minutes: 30), now: at))
-        XCTAssertTrue(c.startSession(session(at, minutes: 45), now: at, reason: reason))
+        XCTAssertTrue(c.startSession(session(at, minutes: 45), now: at))
         XCTAssertFalse(String(decoding: try JSONStore.encoder().encode(c), as: UTF8.self).contains(reason))
     }
 
@@ -295,7 +305,7 @@ final class SingleBlockTests: XCTestCase {
         XCTAssertTrue(c.startSession(locked, now: t0))
         XCTAssertFalse(c.endSession(locked.id, now: t0, reason: "Lunch"))
         XCTAssertFalse(c.startBreak(locked.id, minutes: 5, now: t0, reason: "Lunch"))
-        XCTAssertFalse(c.startSession(session(t0, minutes: 5), now: t0, reason: "Lunch"))
+        XCTAssertFalse(c.startSession(session(t0, minutes: 5), now: t0))
     }
 
     func testABreakStopsBlockingThenItResumes() {
