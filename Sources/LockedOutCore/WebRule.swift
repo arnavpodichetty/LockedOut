@@ -274,7 +274,8 @@ public struct CompiledWebRule: Sendable {
     /// Splits `host/path?query` into the part before `?` and the query (nil if no `?`).
     static func splitPattern(_ p: String) -> (String, String?) {
         var s = p
-        if let r = s.range(of: "://") { s = String(s[r.upperBound...]) }
+        if s.lowercased().hasPrefix("https://") { s.removeFirst(8) }
+        else if s.lowercased().hasPrefix("http://") { s.removeFirst(7) }
         if let hash = s.firstIndex(of: "#") { s = String(s[..<hash]) }
         guard let q = s.firstIndex(of: "?") else { return (s, nil) }
         return (String(s[..<q]), String(s[s.index(after: q)...]))

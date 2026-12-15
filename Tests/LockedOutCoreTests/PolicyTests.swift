@@ -322,6 +322,20 @@ final class SingleBlockTests: XCTestCase {
 
     // MARK: Daily limits
 
+    func testDailyLimitUsesTitleAndRespectsExceptions() {
+        let list = Blocklist(name: "News", exceptions: [WebRule("example.org/work")],
+                             keywords: ["sports"], dailyLimitMinutes: 15)
+        let matcher = DailyLimitMatcher(blocklists: [list])
+        let app = AppIdentity(name: "Safari", bundleID: "com.apple.Safari", path: nil)
+        XCTAssertEqual(matcher.lists(app: app, url: "https://example.org", title: "Sports news"), [list])
+        XCTAssertTrue(matcher.lists(app: app, url: "https://example.org/work", title: "Sports news").isEmpty)
+    }
+
+    func testOutOfRangeDailyLimit() throws {
+        let data = Data(#"{"dailyLimitMinutes":9223372036854775807}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(Blocklist.self, from: data).dailyLimitMinutes, 1440)
+    }
+
     func testDailyLimitBlocksUntilMidnight() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC")!

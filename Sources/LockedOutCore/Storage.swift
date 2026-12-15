@@ -57,8 +57,8 @@ public enum AtomicFile {
         if owner != nil || group != nil {
             guard fchown(fd, owner ?? uid_t.max, group ?? gid_t.max) == 0 else { let e = errno; close(fd); throw AtomicFileError.posix("fchown", e) }
         }
-        fsync(fd)
-        close(fd)
+        guard fsync(fd) == 0 else { let e = errno; close(fd); throw AtomicFileError.posix("fsync", e) }
+        guard close(fd) == 0 else { throw AtomicFileError.posix("close", errno) }
         guard rename(tmp, path) == 0 else { throw AtomicFileError.posix("rename", errno) }
         ok = true
     }
@@ -66,7 +66,7 @@ public enum AtomicFile {
     /// Reads a regular file without following a symlink at the final component, refusing
     /// anything over `limit` bytes.
     public static func read(_ path: String, limit: Int = 4 << 20) throws -> Data {
-        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard fd >= 0 else { throw AtomicFileError.posix("open \(path)", errno) }
         defer { close(fd) }
         var st = stat()
@@ -74,7 +74,13 @@ public enum AtomicFile {
         guard (st.st_mode & S_IFMT) == S_IFREG else { throw AtomicFileError.posix("open \(path)", EINVAL) }
         guard st.st_size <= limit else { throw AtomicFileError.tooLarge(path) }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
-        return try handle.readToEnd() ?? Data()
+        // The file can grow after fstat. Bound each read, including the final EOF check.
+        var data = Data()
+        while let chunk = try handle.read(upToCount: min(64 * 1024, limit - data.count) + 1), !chunk.isEmpty {
+            guard chunk.count <= limit - data.count else { throw AtomicFileError.tooLarge(path) }
+            data.append(chunk)
+        }
+        return data
     }
 
     /// mtime + size + inode, for cheap "did it change?" checks.

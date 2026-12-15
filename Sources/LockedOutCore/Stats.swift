@@ -39,9 +39,7 @@ public struct UsageStats: Codable, Hashable, Sendable {
 
     public mutating func update(_ date: Date, calendar: Calendar = .current, _ change: (inout Day) -> Void) {
         let key = UsageStats.dayKey(date, calendar: calendar)
-        var d = days[key] ?? Day()
-        change(&d)
-        days[key] = d
+        change(&days[key, default: Day()])
     }
 
     /// The last `count` days ending at `date`, oldest first.
@@ -54,7 +52,7 @@ public struct UsageStats: Codable, Hashable, Sendable {
     }
 
     public mutating func prune(now: Date, calendar: Calendar = .current) {
-        guard let cutoff = calendar.date(byAdding: .day, value: -Self.keepDays, to: calendar.startOfDay(for: now)) else { return }
+        guard let cutoff = calendar.date(byAdding: .day, value: 1 - Self.keepDays, to: calendar.startOfDay(for: now)) else { return }
         let cutoffKey = UsageStats.dayKey(cutoff, calendar: calendar)
         days = days.filter { $0.key >= cutoffKey }
     }

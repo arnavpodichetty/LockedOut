@@ -190,6 +190,14 @@ final class StorageTests: XCTestCase {
         XCTAssertEqual(decoded.blocklists.first?.method, .close)
     }
 
+    func testReadAcrossChunksAtSizeLimit() throws {
+        let path = dir + "/large"
+        let data = Data(repeating: 42, count: 150_000)
+        try AtomicFile.write(data, to: path)
+        XCTAssertEqual(try AtomicFile.read(path, limit: data.count), data)
+        XCTAssertThrowsError(try AtomicFile.read(path, limit: data.count - 1))
+    }
+
     func testSignatureChangesOnWrite() throws {
         let path = dir + "/c.json"
         XCTAssertNil(AtomicFile.signature(path))

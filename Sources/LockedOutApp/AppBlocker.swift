@@ -73,7 +73,7 @@ final class AppBlocker {
     }
 
     private func check(_ app: NSRunningApplication, showHUD: Bool) {
-        guard !paused, policy.isActive, !app.isTerminated, app.processIdentifier != getpid() else { return }
+        guard !paused, policy.isActive, !app.isTerminated, app.processIdentifier > 1, app.processIdentifier != getpid() else { return }
         guard let match = policy.appBlock(for: identity(of: app)) else { return }
         block(app, match: match, showHUD: showHUD)
     }
@@ -92,30 +92,36 @@ final class AppBlocker {
         case .close:
             app.terminate()
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-                if !app.isTerminated { app.forceTerminate() }
-                self?.inFlight.remove(pid)
+                self?.finishBlocking(app, pid: pid)
             }
         case .kill:
             kill(pid, SIGTERM)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-                if !app.isTerminated { kill(pid, SIGKILL) }
-                self?.inFlight.remove(pid)
+                self?.finishBlocking(app, pid: pid)
             }
         }
         if match.includeBackgroundProcesses, let bundlePath = app.bundleURL?.path {
-            Self.terminateHelpers(inBundle: bundlePath, except: pid)
+            terminateHelpers(inBundle: bundlePath, except: pid, identity: identity(of: app))
         }
     }
 
+    private func finishBlocking(_ app: NSRunningApplication, pid: pid_t) {
+        guard !app.isTerminated, inFlight.remove(pid) != nil, !paused,
+              policy.appBlock(for: identity(of: app)) != nil else { return }
+        app.forceTerminate()
+    }
+
     /// Ends the app's own helper processes (inside its bundle), off the main actor.
-    nonisolated static func terminateHelpers(inBundle bundlePath: String, except mainPID: pid_t) {
-        Task.detached(priority: .utility) {
-            let scanner = ProcessScanner()
-            let helpers = scanner.scan(uid: getuid()).filter { $0.appPath == bundlePath && $0.pid != mainPID }
-            guard !helpers.isEmpty else { return }
-            for h in helpers { kill(h.pid, SIGTERM) }
+    private func terminateHelpers(inBundle bundlePath: String, except mainPID: pid_t, identity: AppIdentity) {
+        Task {
+            let helpers = await Task.detached(priority: .utility) {
+                ProcessScanner().scan(uid: getuid()).filter { $0.appPath == bundlePath && $0.pid != mainPID }
+            }.value
+            guard !helpers.isEmpty, !paused, policy.appBlock(for: identity)?.includeBackgroundProcesses == true else { return }
+            for h in helpers where ProcessScanner.path(of: h.pid) == h.executablePath { kill(h.pid, SIGTERM) }
             try? await Task.sleep(for: .seconds(1))
-            for h in helpers where ProcessScanner.isAlive(h.pid) { kill(h.pid, SIGKILL) }
+            guard !paused, policy.appBlock(for: identity)?.includeBackgroundProcesses == true else { return }
+            for h in helpers where ProcessScanner.path(of: h.pid) == h.executablePath { kill(h.pid, SIGKILL) }
         }
     }
 

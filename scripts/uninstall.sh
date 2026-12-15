@@ -21,7 +21,7 @@ done
 DAEMON="$APP/Contents/MacOS/lockedoutd"
 CONSOLE_USER="$(stat -f %Su /dev/console)"
 CONSOLE_UID="$(id -u "$CONSOLE_USER" 2>/dev/null || echo 0)"
-as_user() { [[ "$CONSOLE_USER" != "root" && "$CONSOLE_UID" != 0 ]] && launchctl asuser "$CONSOLE_UID" sudo -u "$CONSOLE_USER" "$@"; }
+as_user() { [[ "$CONSOLE_USER" != "root" && "$CONSOLE_UID" != 0 ]] && launchctl asuser "$CONSOLE_UID" sudo -H -u "$CONSOLE_USER" "$@"; }
 
 # 1. Refuse during an enforced block.
 if [[ -x "$DAEMON" ]]; then
@@ -42,10 +42,16 @@ rm -f "/Library/LaunchDaemons/$LABEL.plist"
 
 echo "› Restoring /etc/hosts…"
 if [[ -x "$DAEMON" ]]; then
-    "$DAEMON" --cleanup --force
+    "$DAEMON" --cleanup || exit 1
 elif grep -q '^# LockedOut BEGIN' /etc/hosts; then
-    cp /etc/hosts "/private/tmp/hosts.before-lockedout-uninstall"
-    /usr/bin/perl -0pi -e 's/\n*# LockedOut BEGIN\n.*?# LockedOut END\n?/\n/s' /etc/hosts
+    backup="$(mktemp /private/tmp/hosts.before-lockedout-uninstall.XXXXXX)" || exit 1
+    cp /etc/hosts "$backup" || exit 1
+    echo "› Saved a copy of /etc/hosts at $backup"
+    /usr/bin/perl -0pi -e 's/\n*# LockedOut BEGIN\n.*?# LockedOut END\n?/\n/s' /etc/hosts || exit 1
+    if grep -q '^# LockedOut BEGIN' /etc/hosts; then
+        echo "Could not clean /etc/hosts. Kept the backup and app data." >&2
+        exit 1
+    fi
     dscacheutil -flushcache; killall -HUP mDNSResponder
 fi
 rm -rf "$SYSDIR"
@@ -56,8 +62,8 @@ if [[ $KEEP_APP -eq 0 && -d "$APP" ]]; then
     rm -rf "$APP"
 fi
 if [[ $DELETE_DATA -eq 1 && "$CONSOLE_USER" != "root" ]]; then
-    HOME_DIR="$(dscl . -read "/Users/$CONSOLE_USER" NFSHomeDirectory | awk '{print $2}')"
-    rm -rf "$HOME_DIR/Library/Application Support/LockedOut"
+    as_user /bin/bash -c '[[ "$HOME" == /* && "$HOME" != / ]] && rm -rf "$HOME/Library/Application Support/LockedOut"' || exit 1
+    as_user /usr/bin/defaults delete com.lockedout.LockedOut dailyLimitUsage 2>/dev/null || true
     echo "› Deleted your LockedOut blocklists and history."
 fi
 

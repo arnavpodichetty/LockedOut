@@ -169,6 +169,8 @@ final class WebRuleMatchingTests: XCTestCase {
     }
 
     func testQueryParamsWithoutWildcard() {
+        XCTAssertTrue(m("example.com/go?to=https://other.com", "https://example.com/go?to=https://other.com"))
+        XCTAssertFalse(m("example.com/go?to=https://other.com", "https://other.com/?x=1"))
         XCTAssertTrue(m("youtube.com/watch?list=", "https://youtube.com/watch?v=1&list=abc"))
         XCTAssertFalse(m("youtube.com/watch?list=", "https://youtube.com/watch?v=1"))
         XCTAssertTrue(m("youtube.com/watch?v=abc", "https://youtube.com/watch?v=abc&t=1", kind: .query))
@@ -259,5 +261,6 @@ final class WebPolicyTests: XCTestCase {
     func testBlockPageIsNeverBlocked() {
         let matcher = WebPolicyMatcher(groups: [group(Blocklist(name: "All", websites: [WebRule("*", kind: .wildcard)]))])
         XCTAssertFalse(matcher.evaluate(url: "http://localhost:7777/lockedout-block?u=x").isBlocked)
+        XCTAssertTrue(matcher.evaluate(url: "https://localhost.example/lockedout-block").isBlocked)
     }
 }

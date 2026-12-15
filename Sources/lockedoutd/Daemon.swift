@@ -23,6 +23,12 @@ final class Daemon: @unchecked Sendable {
     private struct Pending { var firstSeen: TimeInterval; var termSent: TimeInterval?; var killSent: TimeInterval? }
     private var pending: [pid_t: Pending] = [:]
 
+    /// Work that depends only on the policy, redone when it changes instead of every tick
+    /// (the 1 s tick checks every process against every app rule).
+    private var cachedPolicy = ActivePolicy()
+    private var cachedDomains = Set<String>()
+    private var matchCache: [AppIdentity: AppBlockMatch?] = [:]
+
     private var lastWall = Date()
     private var lastMono = monotonicSeconds()
     private var lastPublished: DaemonState?
@@ -94,7 +100,12 @@ final class Daemon: @unchecked Sendable {
         if let at = uninstallPreparedAt, mono - at > 120 { uninstallPreparedAt = nil }   // app never unregistered us
 
         let policy = currentPolicy(now: now)
-        reconcileHosts(policy)
+        if policy != cachedPolicy {
+            cachedPolicy = policy
+            cachedDomains = HostsFile.domains(for: policy)
+            matchCache.removeAll()
+        }
+        reconcileHosts(cachedDomains)
         let procs = enforceApps(policy: policy, mono: mono)
         superviseGUI(policy: policy, procs: procs, mono: mono)
         publishState(policy: policy, now: now)
@@ -201,8 +212,8 @@ final class Daemon: @unchecked Sendable {
                 lock.ownerUID = user.uid
                 do {
                     try book.add(lock, now: now)
-                    saveLocks()
                     lastError = nil
+                    saveLocks()
                     log.notice("Locked “\(lock.reason, privacy: .public)” until \(lock.until, privacy: .public)")
                 } catch {
                     lastError = error.description
@@ -213,8 +224,12 @@ final class Daemon: @unchecked Sendable {
                     lastError = "Uninstall refused: a lock is active."
                     log.notice("Uninstall refused while locked")
                 } else {
+                    do { try hosts.reconcile([], journal: &journal) } catch {
+                        lastError = "Uninstall refused: couldn’t clean up /etc/hosts: \(error)"
+                        hosts.invalidate()
+                        continue
+                    }
                     uninstallPreparedAt = monotonicSeconds()
-                    do { try hosts.reconcile([], journal: &journal) } catch { log.error("hosts cleanup failed") }
                     clearLeftoverAppLock()
                     try? FileManager.default.removeItem(atPath: LockedOutPaths.locksFile)
                     try? FileManager.default.removeItem(atPath: LockedOutPaths.hostsBackupFile)
@@ -227,9 +242,9 @@ final class Daemon: @unchecked Sendable {
 
     // MARK: /etc/hosts
 
-    private func reconcileHosts(_ policy: ActivePolicy) {
+    private func reconcileHosts(_ domains: Set<String>) {
         do {
-            let changed = try hosts.reconcile(HostsFile.domains(for: policy), journal: &journal)
+            let changed = try hosts.reconcile(domains, journal: &journal)
             if changed { saveJournal() }
         } catch {
             lastError = "Couldn’t update /etc/hosts: \(error)"
@@ -268,7 +283,7 @@ final class Daemon: @unchecked Sendable {
         var live = Set<pid_t>()
 
         for p in procs where p.pid != myPID {
-            guard let match = policy.appBlock(for: p.identity) else { continue }
+            guard let match = appBlock(for: p.identity, in: policy) else { continue }
             if !p.isMainExecutable && !match.includeBackgroundProcesses { continue }
             live.insert(p.pid)
             var state = pending[p.pid] ?? Pending(firstSeen: mono)
@@ -289,6 +304,15 @@ final class Daemon: @unchecked Sendable {
         }
         pending = pending.filter { live.contains($0.key) }
         return procs
+    }
+
+    /// `policy.appBlock(for:)`, remembered per app until the policy changes.
+    private func appBlock(for identity: AppIdentity, in policy: ActivePolicy) -> AppBlockMatch? {
+        if let hit = matchCache[identity] { return hit }
+        let match = policy.appBlock(for: identity)
+        if matchCache.count > 5000 { matchCache.removeAll() }
+        matchCache[identity] = .some(match)
+        return match
     }
 
     // MARK: Keeping the app alive during locks

@@ -57,9 +57,10 @@ public struct WebPolicyMatcher: Sendable {
     /// Decides whether the page at `rawURL` (with optional `title`) is allowed.
     public func evaluate(url rawURL: String, title: String? = nil) -> WebVerdict {
         guard let url = NormalizedURL(rawURL), url.isWeb else { return .allowed }
-        if rawURL.contains(Self.blockPagePrefix) && url.host.hasPrefix("localhost") { return .allowed }
-        let lowerTitle = title?.lowercased()
-        let decodedRaw = NormalizedURL.decode(rawURL.replacingOccurrences(of: "+", with: " ")).lowercased()
+        if url.host == "localhost" && url.path == "/" + Self.blockPagePrefix { return .allowed }
+        lazy var lowerTitle = title?.lowercased()
+        lazy var normalized = url.matchString
+        lazy var decodedRaw = NormalizedURL.decode(rawURL.replacingOccurrences(of: "+", with: " ")).lowercased()
 
         var exception: WebRule?
         for g in groups {
@@ -73,7 +74,7 @@ public struct WebPolicyMatcher: Sendable {
                 continue
             }
             if let r = g.rules.first(where: { $0.matches(url) }) { return .blocked(reason(.rule(r.rule))) }
-            if let k = g.keywords.first(where: { url.matchString.contains($0) || decodedRaw.contains($0) || (lowerTitle?.contains($0) ?? false) }) {
+            if let k = g.keywords.first(where: { normalized.contains($0) || decodedRaw.contains($0) || (lowerTitle?.contains($0) ?? false) }) {
                 return .blocked(reason(.keyword(k)))
             }
         }

@@ -158,7 +158,12 @@ final class BrowserMonitor {
 
     /// Browsers that refused Automation, or don't understand the scripts.
     private var refused: [String: ScriptRunner.Failure] = [:]
-    private var lastAction: [String: Date] = [:]
+    private struct TabAction: Hashable {
+        let browser: String
+        let target: BrowserScripts.Target
+        let url: String
+    }
+    private var lastAction: [TabAction: Date] = [:]
     private var lastFallbackScan: [String: Date] = [:]
     private var countdowns: [pid_t: Task<Void, Never>] = [:]
     private var lastWarned: [String: Date] = [:]
@@ -166,7 +171,7 @@ final class BrowserMonitor {
     /// Shown in the menu: which browsers need Automation permission.
     var onProblem: ((String?) -> Void)?
     var onBlocked: (() -> Void)?
-    private var lastFront: (bundleID: String, url: String, at: Date)?
+    private var lastFront: (bundleID: String, url: String, title: String, at: Date)?
 
     init(hud: HUDController) {
         self.hud = hud
@@ -229,10 +234,10 @@ final class BrowserMonitor {
         refused.removeAll()
         lastAction.removeAll()
         onProblem?(nil)
+        for t in countdowns.values { t.cancel() }
+        countdowns.removeAll()
         if matcher.isEmpty {
             loop?.cancel(); loop = nil
-            for t in countdowns.values { t.cancel() }
-            countdowns.removeAll()
             return
         }
         scanAll()
@@ -292,11 +297,11 @@ final class BrowserMonitor {
 
     private func checkFront(_ b: BrowserInfo) async {
         guard let source = BrowserScripts.frontTab(b) else { return }
-        let result = await runner.run(b.bundleID, source, cacheKey: "front:" + b.bundleID) { Descriptor.pair($0).map { [$0.url, $0.title] } }
+        let result = await runner.run(b.bundleID, source, cacheKey: "front:" + b.bundleID) { Descriptor.pair($0) }
         switch result {
         case .success(let pair?):
-            lastFront = (b.bundleID, pair[0], Date())
-            await evaluate(b, url: pair[0], title: pair[1], target: .front)
+            lastFront = (b.bundleID, pair.url, pair.title, Date())
+            await evaluate(b, url: pair.url, title: pair.title, target: .front)
         case .success(nil): break
         case .failure(.other):
             // The front window has no ordinary tab (a popup, Little Arc…): check every tab instead.
@@ -320,8 +325,8 @@ final class BrowserMonitor {
     }
 
     private func evaluate(_ b: BrowserInfo, url: String, title: String, target: BrowserScripts.Target) async {
-        guard !url.isEmpty, case .blocked(let reason) = matcher.evaluate(url: url, title: title) else { return }
-        let key = b.bundleID + "|" + url
+        guard isWatching, !url.isEmpty, case .blocked(let reason) = matcher.evaluate(url: url, title: title) else { return }
+        let key = TabAction(browser: b.bundleID, target: target, url: url)
         if let last = lastAction[key], Date().timeIntervalSince(last) < 3 { return }
         if lastAction.count > 500 { lastAction.removeAll() }
         lastAction[key] = Date()
@@ -360,13 +365,13 @@ final class BrowserMonitor {
     }
 
     /// The URL in the front tab of `b`, for usage stats. Reuses the last check if recent.
-    func frontPage(_ b: BrowserInfo) async -> String? {
-        if let f = lastFront, f.bundleID == b.bundleID, Date().timeIntervalSince(f.at) < 3 { return f.url }
+    func frontPage(_ b: BrowserInfo) async -> (url: String, title: String)? {
+        if let f = lastFront, f.bundleID == b.bundleID, Date().timeIntervalSince(f.at) < 3 { return (f.url, f.title) }
         guard refused[b.bundleID] == nil, let source = BrowserScripts.frontTab(b) else { return nil }
-        let result = await runner.run(b.bundleID, source, cacheKey: "front:" + b.bundleID) { Descriptor.pair($0)?.url }
-        guard case .success(let url?) = result else { return nil }
-        lastFront = (b.bundleID, url, Date())
-        return url
+        let result = await runner.run(b.bundleID, source, cacheKey: "front:" + b.bundleID) { Descriptor.pair($0) }
+        guard case .success(let page?) = result else { return nil }
+        lastFront = (b.bundleID, page.url, page.title, Date())
+        return page
     }
 
     // MARK: Browsers LockedOut can't see into
@@ -392,14 +397,19 @@ final class BrowserMonitor {
             let pid = app.processIdentifier
             countdowns[pid] = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(7))
-                guard let self, !Task.isCancelled, self.isWatching, !app.isTerminated else { return }
+                guard let self, !Task.isCancelled else { return }
+                // A cancelled task may already have a replacement for this PID.
+                defer { if !Task.isCancelled { self.countdowns[pid] = nil } }
+                guard self.isWatching, !app.isTerminated else { return }
                 self.hud.show(symbol: "exclamationmark.triangle.fill", message: "Quitting \(b.name)…", duration: 2.5)
                 try? await Task.sleep(for: .seconds(3))
-                guard !Task.isCancelled, self.isWatching, !app.isTerminated else { self.countdowns[pid] = nil; return }
+                guard await BrowserAccess.status(b) == .denied, !Task.isCancelled,
+                      self.isWatching, !app.isTerminated else { return }
                 app.terminate()
                 try? await Task.sleep(for: .seconds(5))
-                if !app.isTerminated { app.forceTerminate() }
-                self.countdowns[pid] = nil
+                guard !Task.isCancelled, self.isWatching, !app.isTerminated,
+                      await BrowserAccess.status(b) == .denied, !Task.isCancelled, self.isWatching else { return }
+                app.forceTerminate()
             }
         }
     }

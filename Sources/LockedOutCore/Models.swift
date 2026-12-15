@@ -60,7 +60,7 @@ public struct Blocklist: Codable, Hashable, Identifiable, Sendable {
         method = try c.decodeIfPresent(BlockMethod.self, forKey: .method) ?? .close
         includeBackgroundProcesses = try c.decodeIfPresent(Bool.self, forKey: .includeBackgroundProcesses) ?? false
         showOnHome = try c.decodeIfPresent(Bool.self, forKey: .showOnHome) ?? true
-        dailyLimitMinutes = try c.decodeIfPresent(Int.self, forKey: .dailyLimitMinutes).flatMap { $0 > 0 ? $0 : nil }
+        dailyLimitMinutes = try c.decodeIfPresent(Int.self, forKey: .dailyLimitMinutes).flatMap { $0 > 0 ? min($0, 24 * 60) : nil }
     }
 
     public var isEmpty: Bool { websites.isEmpty && apps.isEmpty && keywords.isEmpty }

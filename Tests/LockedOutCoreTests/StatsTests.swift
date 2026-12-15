@@ -30,6 +30,19 @@ final class StatsTests: XCTestCase {
         XCTAssertEqual(s.days.count, 1)
     }
 
+    func testPruneIncludesTodayInRetentionWindow() {
+        var stats = UsageStats()
+        let now = Self.cal.date(from: DateComponents(year: 2026, month: 3, day: 10))!
+        for offset in 0...UsageStats.keepDays {
+            let day = Self.cal.date(byAdding: .day, value: -offset, to: now)!
+            stats.update(day, calendar: Self.cal) { $0.blocks = offset + 1 }
+        }
+        stats.prune(now: now, calendar: Self.cal)
+        XCTAssertEqual(stats.days.count, UsageStats.keepDays)
+        XCTAssertEqual(stats.day(now, calendar: Self.cal).blocks, 1)
+        XCTAssertEqual(stats.days.values.map(\.blocks).max(), UsageStats.keepDays)
+    }
+
     func testPassword() {
         let stored = PasswordHasher.hash("hunter2")
         XCTAssertTrue(PasswordHasher.verify("hunter2", against: stored))

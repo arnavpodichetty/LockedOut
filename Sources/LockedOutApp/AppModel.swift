@@ -23,12 +23,14 @@ final class AppModel {
     @ObservationIgnored let blocker = AppBlocker()
     @ObservationIgnored let silencer = NotificationSilencer()
     @ObservationIgnored private var silenceTask: Task<Void, Never>?
+    @ObservationIgnored private var lastNotificationUpdate: (policy: ActivePolicy, enabled: Bool)?
     @ObservationIgnored private(set) lazy var browsers: BrowserMonitor = {
         let m = BrowserMonitor(hud: blocker.hud)
         m.onProblem = { [weak self] in self?.browserProblem = $0 }
         return m
     }()
     var stats = UsageStats()
+    private(set) var userDataDeleted = false
     /// Today's time on blocklists with a daily limit. Kept in UserDefaults; see `saveLimitUsage`.
     var limitUsage = DailyLimitUsage.loadSaved()
     @ObservationIgnored var submittedLocks: [UUID: Date] = [:]
@@ -118,15 +120,18 @@ final class AppModel {
         let status: NotificationSilencer.Status = NotificationSilencer.hasAccess ? .ready : .needsAccess
         let gained = notificationAccess != .ready && status == .ready
         if notificationAccess != status { notificationAccess = status }
-        if gained && loaded { updateNotifications() }
+        if gained && loaded { updateNotifications(force: true) }
     }
 
     // MARK: Policy
 
     /// Hides notifications and badges from blocked apps; restores them once they're not blocked.
     /// Updates run one after another, in order.
-    func updateNotifications() {
+    func updateNotifications(force: Bool = false) {
         let policy = self.policy, enabled = config.settings.hideBlockedNotifications
+        // Reading usernoted's settings isn't free; most config edits don't change what's muted.
+        if !force, let last = lastNotificationUpdate, last.policy == policy, last.enabled == enabled { return }
+        lastNotificationUpdate = (policy, enabled)
         let previous = silenceTask
         silenceTask = Task { [silencer] in
             await previous?.value
@@ -186,6 +191,8 @@ final class AppModel {
 
     /// Writes pending changes and today's statistics now (before quitting).
     func flushSave() async {
+        guard loaded else { return }
+        saveLimitUsage()
         saveTask?.cancel()
         try? await store.save(config)
         if config.settings.trackUsage { await store.saveStats(stats) }
@@ -339,17 +346,27 @@ final class AppModel {
     func uninstall(deleteData: Bool) async -> String? {
         if let reason = uninstallBlockedReason { return reason }
 
-        // 1. Stop blocking.
+        // Don't start a new daily-limit session while waiting for cleanup.
+        usage.stop()
+        var completed = false
+        defer { if !completed { usage.start() } }
         mutate { $0.sessions.removeAll() }
+
+        await flushSave()
 
         // 2. Ask the daemon to clean /etc/hosts and its data, then wait for it.
         if daemonRunning {
-            try? await store.submit(.prepareUninstall)
+            do { try await store.submit(.prepareUninstall) } catch {
+                return "Couldn’t request cleanup: \(error.localizedDescription)"
+            }
             for _ in 0..<20 {
                 try? await Task.sleep(for: .milliseconds(250))
                 await refreshDaemon()
                 if daemonState?.uninstallPrepared == true { break }
                 if let e = daemonState?.lastError, e.contains("refused") { return e }
+            }
+            guard daemonState?.uninstallPrepared == true else {
+                return "The background service didn’t confirm cleanup. Please try again."
             }
         }
 
@@ -360,11 +377,20 @@ final class AppModel {
         try? DaemonService.setLaunchAtLogin(false)
 
         // 4. Optional user data, then the app itself.
-        if deleteData { await store.deleteUserData() }
+        if deleteData {
+            saveTask?.cancel()
+            await restoreNotifications()
+            do { try await store.deleteUserData() } catch {
+                return "Couldn’t delete user data: \(error.localizedDescription)"
+            }
+            userDataDeleted = true
+            DailyLimitUsage.clearSaved()
+        }
         let appURL = Bundle.main.bundleURL
         if appURL.pathExtension == "app" {
             _ = try? await NSWorkspace.shared.recycle([appURL])
         }
+        completed = true
         NSApp.terminate(nil)
         return nil
     }

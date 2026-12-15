@@ -38,8 +38,17 @@ actor NotificationSilencer {
         let changed = NotificationMute.reconcile(&entries, ledger: &ledger) { e in
             enabled && policy.appBlock(for: e.identity) != nil
         }
-        if ledger != before { saveLedger() }
-        guard !changed.isEmpty else { return status }
+        // Keep restore values on disk until the corresponding settings change succeeds.
+        let after = ledger
+        ledger.saved.merge(before.saved) { _, original in original }
+        if ledger != before, !saveLedger() {
+            ledger = before
+            return status
+        }
+        guard !changed.isEmpty else {
+            if ledger != after { ledger = after; saveLedger() }
+            return status
+        }
 
         for i in changed { apps[rows[i]]["flags"] = entries[i].flags }
         CFPreferencesSetValue("apps" as CFString, apps as CFArray, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
@@ -47,22 +56,34 @@ actor NotificationSilencer {
             log.error("Couldn't save notification settings")
             return status
         }
+        if ledger != after { ledger = after; saveLedger() }
         // usernoted only reads its settings at launch; launchd restarts it right away.
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
         p.arguments = ["usernoted"]
-        try? p.run()
-        p.waitUntilExit()
+        do {
+            try p.run()
+            p.waitUntilExit()
+        } catch {
+            log.error("Couldn’t restart usernoted: \(error.localizedDescription)")
+        }
         let names = changed.map { entries[$0].identity.name }.joined(separator: ", ")
         log.notice("Updated notifications for \(names, privacy: .public)")
         return status
     }
 
-    private func saveLedger() {
-        if ledger.saved.isEmpty {
-            try? FileManager.default.removeItem(atPath: ledgerPath)
-        } else {
-            try? JSONStore.save(ledger, to: ledgerPath, mode: 0o600)
+    @discardableResult
+    private func saveLedger() -> Bool {
+        do {
+            if ledger.saved.isEmpty {
+                try FileManager.default.removeItem(atPath: ledgerPath)
+            } else {
+                try JSONStore.save(ledger, to: ledgerPath, mode: 0o600)
+            }
+            return true
+        } catch {
+            log.error("Couldn’t save notification restore values: \(error.localizedDescription)")
+            return false
         }
     }
 

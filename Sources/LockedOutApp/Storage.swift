@@ -4,6 +4,8 @@ import LockedOutCore
 /// All of the app's disk I/O, kept off the main actor.
 actor ConfigStore {
     let home = NSHomeDirectory()
+    // Ignore queued writes and the quit handler after an uninstall with data removal.
+    private var deleted = false
     var directory: String { LockedOutPaths.userDirectory(home: home) }
 
     private func ensureDirectories() {
@@ -35,6 +37,7 @@ actor ConfigStore {
     }
 
     func save(_ config: LockedOutConfig) throws {
+        guard !deleted else { return }
         ensureDirectories()
         try JSONStore.save(config, to: LockedOutPaths.configFile(home: home), mode: 0o600)
     }
@@ -44,12 +47,14 @@ actor ConfigStore {
     }
 
     func saveStats(_ stats: UsageStats) {
+        guard !deleted else { return }
         ensureDirectories()
         try? JSONStore.save(stats, to: LockedOutPaths.statsFile(home: home), mode: 0o600)
     }
 
     /// Drops a request for the daemon (it watches this folder).
     func submit(_ request: DaemonRequest) throws {
+        guard !deleted else { return }
         ensureDirectories()
         let path = LockedOutPaths.requestsDirectory(home: home) + "/\(UUID().uuidString).json"
         try JSONStore.save(request, to: path, mode: 0o600)
@@ -62,13 +67,17 @@ actor ConfigStore {
         return (state, book.active(for: getuid(), at: Date()))
     }
 
-    func deleteUserData() {
-        try? FileManager.default.removeItem(atPath: directory)
+    func deleteUserData() throws {
+        do { try FileManager.default.removeItem(atPath: directory) }
+        catch CocoaError.fileNoSuchFile { }
+        deleted = true
     }
 }
 
 extension DailyLimitUsage {
     private static let defaultsKey = "dailyLimitUsage"
+
+    static func clearSaved() { UserDefaults.standard.removeObject(forKey: defaultsKey) }
 
     static func loadSaved() -> DailyLimitUsage {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey),

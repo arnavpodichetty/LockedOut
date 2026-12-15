@@ -48,7 +48,7 @@ public struct DailyLimitMatcher: Sendable {
         entries = blocklists.compactMap { list in
             guard let minutes = list.dailyLimitMinutes, minutes > 0, !list.isEmpty else { return nil }
             let source = ActiveSource(id: list.id, kind: .session, name: list.name, until: nil, enforced: false)
-            return Entry(list: list, limit: TimeInterval(minutes * 60),
+            return Entry(list: list, limit: TimeInterval(minutes) * 60,
                          web: WebPolicyMatcher(groups: [PolicyGroup(source: source, blocklist: list)]))
         }
     }
@@ -59,11 +59,11 @@ public struct DailyLimitMatcher: Sendable {
 
     /// The lists whose apps or sites are in use: the front app is one of its apps, or the
     /// front browser's page is one of its sites (exceptions don't count).
-    public func lists(app: AppIdentity, url: String?) -> [Blocklist] {
+    public func lists(app: AppIdentity, url: String?, title: String? = nil) -> [Blocklist] {
         let protected = ProcessSafety.isProtected(bundleID: app.bundleID, path: app.path)
         return entries.filter { e in
             if !protected, e.list.apps.contains(where: { $0.matches(app) }) { return true }
-            if let url, e.web.evaluate(url: url).isBlocked { return true }
+            if let url, !e.web.isEmpty, e.web.evaluate(url: url, title: title).isBlocked { return true }
             return false
         }.map(\.list)
     }

@@ -33,9 +33,26 @@ public enum TextMatchMode: String, Codable, Sendable, CaseIterable, Identifiable
         case .contains: return candidate.range(of: value, options: .caseInsensitive) != nil
         case .startsWith: return candidate.range(of: value, options: [.caseInsensitive, .anchored]) != nil
         case .regex:
-            guard let re = try? NSRegularExpression(pattern: value, options: [.caseInsensitive]) else { return false }
+            guard let re = RegexCache.shared.regex(value) else { return false }
             return re.firstMatch(in: candidate, range: NSRange(candidate.startIndex..., in: candidate)) != nil
         }
+    }
+}
+
+/// Compiled app-rule regexes. Rules are checked against every running process, so compiling
+/// a pattern each time would cost far more than the match itself.
+final class RegexCache: @unchecked Sendable {
+    static let shared = RegexCache()
+    private let lock = NSLock()
+    private var compiled: [String: NSRegularExpression?] = [:]
+
+    func regex(_ pattern: String) -> NSRegularExpression? {
+        lock.lock(); defer { lock.unlock() }
+        if let hit = compiled[pattern] { return hit }
+        let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+        if compiled.count > 500 { compiled.removeAll() }
+        compiled[pattern] = re
+        return re
     }
 }
 

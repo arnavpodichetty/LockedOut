@@ -16,6 +16,7 @@ final class UsageTracker {
     private var lastSample = Date()
     private var lastSave = Date()
     private var dirty = false
+    func markDirty() { dirty = true }
     private var paused = false
     private var observers: [NSObjectProtocol] = []
     private var limits = DailyLimitMatcher(blocklists: [])
@@ -48,6 +49,7 @@ final class UsageTracker {
         timer = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(Self.interval), tolerance: .seconds(1))
+                guard !Task.isCancelled else { return }
                 await self?.sample()
             }
         }
@@ -73,6 +75,7 @@ final class UsageTracker {
         refreshLimits()
         if model.limitUsage.rollOver(now) { model.saveLimitUsage() }
         checkLimits(now: now)
+        defer { if dirty, now.timeIntervalSince(lastSave) >= 30 { save() } }
         guard !paused, needed else { return }
 
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
@@ -82,21 +85,21 @@ final class UsageTracker {
               front.processIdentifier != getpid() else { return }
 
         let identity = model.blocker.identity(of: front)
-        var url: String?
+        var page: (url: String, title: String)?
         if let b = BrowserCatalog.info(bundleID: front.bundleIdentifier),
            model.config.settings.trackUsage || limits.needsPages {
-            url = await model.browsers.frontPage(b)
+            page = await model.browsers.frontPage(b)
+            guard !paused, !Task.isCancelled else { return }
         }
-        if !watching { record(identity: identity, url: url, seconds: elapsed, now: now) }
-        countLimits(identity: identity, url: url, seconds: elapsed, now: now)
-        if dirty, now.timeIntervalSince(lastSave) >= 30 { save() }
+        if !watching { record(identity: identity, url: page?.url, seconds: elapsed, now: now) }
+        countLimits(identity: identity, url: page?.url, title: page?.title, seconds: elapsed, now: now)
     }
 
     /// Adds time to each limited list in use, unless a block already covers it.
-    private func countLimits(identity: AppIdentity, url: String?, seconds: TimeInterval, now: Date) {
+    private func countLimits(identity: AppIdentity, url: String?, title: String?, seconds: TimeInterval, now: Date) {
         guard !limits.isEmpty, seconds > 0 else { return }
         let blocked = Set(model.policy.groups.map(\.blocklistID))
-        let inUse = limits.lists(app: identity, url: url).filter { !blocked.contains($0.id) }
+        let inUse = limits.lists(app: identity, url: url, title: title).filter { !blocked.contains($0.id) }
         guard !inUse.isEmpty else { return }
         for list in inUse { model.limitUsage.add(seconds, to: list.id, at: now) }
         checkLimits(now: now)
@@ -148,8 +151,14 @@ final class UsageTracker {
                 if let host, !host.isEmpty { day.sites[host, default: 0] += seconds }
                 if focusing { day.focusSeconds += seconds }
             }
-            dirty = true
         }
+    }
+
+    func stop() {
+        timer?.cancel()
+        timer = nil
+        for observer in observers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        observers.removeAll()
     }
 
     func save() {

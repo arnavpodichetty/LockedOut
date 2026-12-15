@@ -74,7 +74,7 @@ extension AppModel {
 
     func startBlock(blocklistIDs: [UUID], minutes: Int, enforced: Bool) {
         let now = Date()
-        let seconds = min(max(60, TimeInterval(minutes * 60)), FocusSession.maximumDuration)
+        let seconds = min(max(60, TimeInterval(minutes) * 60), FocusSession.maximumDuration)
         let names = blocklistIDs.compactMap { config.blocklist($0)?.name }
         let session = FocusSession(name: names.joined(separator: ", "), blocklistIDs: blocklistIDs, start: now,
                                    end: now.addingTimeInterval(seconds),
@@ -112,7 +112,7 @@ extension AppModel {
     /// Minutes left today on a list with a daily limit (nil if it has none).
     func limitRemaining(_ list: Blocklist, at now: Date = Date()) -> TimeInterval? {
         guard let minutes = list.dailyLimitMinutes else { return nil }
-        return max(0, TimeInterval(minutes * 60) - limitUsage.used(list.id, at: now))
+        return max(0, TimeInterval(minutes) * 60 - limitUsage.used(list.id, at: now))
     }
 
     /// Blocks a list until midnight once its daily limit has run out.
@@ -125,7 +125,7 @@ extension AppModel {
         }
     }
 
-    func saveLimitUsage() { limitUsage.save() }
+    func saveLimitUsage() { if !userDataDeleted { limitUsage.save() } }
 
     // MARK: Password
 
@@ -149,6 +149,7 @@ extension AppModel {
 
     func recordStats(_ change: (inout UsageStats.Day) -> Void) {
         stats.update(Date(), change)
+        usage.markDirty()
     }
 
     func saveUsage() {
