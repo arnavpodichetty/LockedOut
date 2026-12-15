@@ -4,6 +4,15 @@
         <title>LockedOut</title>
         <language>en</language>
         <item>
+            <title>Version 1.4</title>
+            <pubDate>Mon, 14 Dec 2026 21:50:37 -0800</pubDate>
+            <sparkle:version>7</sparkle:version>
+            <sparkle:shortVersionString>1.4</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul><li>Intentional Access: give a short reason before you take a break or end a block early</li><li>Saved Reasons: keep a history of your reasons and view it in Settings</li><li>Hide blocked apps from the Dock, then bring them back when the block ends</li><li>The focus chart shows each day&#x27;s total</li><li>Keyword limits now check page titles</li><li>Uses less CPU while blocking</li><li>The uninstaller is safer and stops instead of leaving a half-finished cleanup</li><li>Bug fixes for breaks, background processes and notification settings</li></ul>]]></description>
+            <enclosure url="https://github.com/arnavpodichetty/LockedOut/releases/download/1.4/LockedOut-1.4.dmg" sparkle:edSignature="1cwTUbX9VZKm/9xhbASIWNNv8nu76+cy4TUJT2oNmMdp1Gor8x+6SIn+Ugn5j7a32ucv6G4IagVEvgljoSZZAA==" length="4433910" type="application/octet-stream"/>
+        </item>
+        <item>
             <title>Version 1.3</title>
             <pubDate>Mon, 14 Dec 2026 13:21:08 -0800</pubDate>
             <sparkle:version>6</sparkle:version>
